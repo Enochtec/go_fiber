@@ -6,7 +6,7 @@ RUN npm ci
 COPY . .
 RUN npm run build && rm -rf web && cp -r build web
 
-FROM golang:1.22-bookworm AS backend
+FROM golang:1.25-bookworm AS backend
 
 WORKDIR /app
 COPY backend/go.mod backend/go.sum ./backend/
