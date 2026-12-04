@@ -12,3 +12,5 @@ backend/pos-api.exe~
 *.db-shm
 *.db-wal
 uploads
+*.dump
+render-backup.dump

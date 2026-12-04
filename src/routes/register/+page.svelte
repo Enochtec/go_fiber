@@ -165,7 +165,7 @@
 				goto('/register/success', { state: { shop: res.data.shop, user: res.data.user } });
 			}
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Registration failed');
+			notify.error(err, 'We could not create your account. Check your details and try again.');
 		} finally {
 			loading = false;
 		}
@@ -181,21 +181,24 @@
 <svelte:head><title>Register — One Point POS</title></svelte:head>
 <Notification />
 
-<div class="flex h-[100svh] max-h-[100svh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-slate-50 lg:flex-row lg:overflow-hidden">
+<div class="flex h-[100dvh] max-h-[100dvh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-cream lg:flex-row">
 	<!-- Left branding -->
-	<div class="hidden min-h-[100svh] shrink-0 flex-col bg-slate-900 p-10 lg:flex lg:w-5/12 xl:w-2/5">
+	<div class="relative hidden min-h-[100svh] shrink-0 flex-col overflow-hidden bg-[#224c98] p-10 lg:flex lg:w-5/12 xl:w-2/5 xl:p-12">
+		<div class="pointer-events-none absolute -right-24 top-1/4 h-80 w-80 rounded-full border border-white/10"></div>
+		<div class="pointer-events-none absolute -right-12 top-[30%] h-56 w-56 rounded-full border border-white/10"></div>
 		<div class="flex items-center gap-3 mb-auto">
-			<div class="flex h-9 w-9 items-center justify-center text-white">
+			<div class="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white">
 				<Store size={18} class="text-white" />
 			</div>
-			<span class="text-white font-bold text-base">One Point POS</span>
+			<span class="text-white font-semibold text-base tracking-tight">One Point POS</span>
 		</div>
-		<div class="py-12">
-			<h1 class="text-3xl font-bold text-white leading-snug mb-3">
+		<div class="relative z-10 py-12">
+			<p class="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-blue-100/80">A better way to run your shop</p>
+			<h1 class="text-4xl font-semibold text-white leading-tight tracking-tight mb-4">
 				Get started<br />in minutes.
 			</h1>
-			<p class="text-slate-400 text-sm leading-relaxed mb-10">
-				Create your shop and start selling. No credit card required.
+			<p class="max-w-sm text-blue-100/80 text-sm leading-relaxed mb-10">
+				Set up your business once, then manage sales, stock and customers in one place.
 			</p>
 			<div class="space-y-3">
 				{#each [
@@ -203,22 +206,22 @@
 					['Step 2: Your Info', 'Who will manage the system'],
 					['Step 3: Secure Access', 'Create your login credentials'],
 				] as [title, desc]}
-					<div class="flex items-start gap-3 p-3 rounded-lg bg-slate-800 border border-slate-700">
-						<div class="h-1.5 w-1.5 rounded-full bg-blue-500 mt-2 shrink-0"></div>
+					<div class="flex items-start gap-3 rounded-xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm">
+						<div class="mt-1.5 h-2 w-2 rounded-full bg-blue-200 shrink-0"></div>
 						<div>
-							<p class="text-sm font-semibold text-slate-200">{title}</p>
-							<p class="text-xs text-slate-500 mt-0.5">{desc}</p>
+							<p class="text-sm font-medium text-white">{title}</p>
+							<p class="text-xs text-blue-100/70 mt-0.5">{desc}</p>
 						</div>
 					</div>
 				{/each}
 			</div>
 		</div>
-		<p class="text-xs text-slate-600">© {new Date().getFullYear()} One Point POS</p>
+		<p class="relative z-10 text-xs text-blue-100/60">© {new Date().getFullYear()} One Point POS</p>
 	</div>
 
 	<!-- Right form panel -->
-	<div class="flex min-h-full min-w-0 w-full flex-1 items-start justify-center px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10 md:px-10 md:py-12 lg:px-12 lg:py-16">
-		<div class="my-auto w-full max-w-lg">
+	<div class="flex min-h-full min-w-0 w-full flex-1 items-start justify-center px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10 md:px-10 md:py-12 lg:px-12 lg:py-16 xl:px-20">
+		<div class="my-auto w-full max-w-xl border border-[#e7dece] bg-[#fbf8f1] px-5 py-6 shadow-sm sm:px-8 sm:py-8 lg:px-10 lg:py-9">
 			<!-- Mobile logo -->
 			<div class="mb-6 flex items-center gap-3 lg:hidden">
 				<div class="flex h-10 w-10 shrink-0 items-center justify-center text-blue-600">
@@ -228,6 +231,10 @@
 					<h1 class="text-lg font-bold text-slate-900">Create Your Account</h1>
 					<p class="mt-0.5 text-sm text-slate-500">Set up your shop in 3 simple steps</p>
 				</div>
+			</div>
+			<div class="mb-7 hidden lg:block">
+				<h2 class="text-2xl font-semibold tracking-tight text-slate-900">Create your account</h2>
+				<p class="mt-1 text-sm text-slate-500">A few details to get your shop ready.</p>
 			</div>
 
 			<!-- Progress indicator -->

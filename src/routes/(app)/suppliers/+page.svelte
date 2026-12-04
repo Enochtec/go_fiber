@@ -56,7 +56,7 @@
 			showModal = false;
 			fetch();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Save failed');
+			notify.error(err, 'We could not save this supplier. Check the details and try again.');
 		} finally {
 			submitting = false;
 		}
@@ -69,15 +69,15 @@
 			notify.success('Supplier deleted');
 			fetch();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Delete failed');
+			notify.error(err, 'We could not delete this supplier. Please try again.');
 		}
 	}
 
-	async function handleExport(_fmt: 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
+	async function handleExport(format: 'xlsx' | 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
 		const info = await shopService.getInfo();
 		const shopName = info?.shop?.name ?? 'Export';
 		const userName = authStore.user?.name ?? 'System';
-		await exportSuppliers(suppliers, shopName, userName);
+		await exportSuppliers(suppliers, shopName, userName, format);
 	}
 
 	onMount(fetch);
@@ -88,7 +88,7 @@
 <div class="p-4 md:p-6 space-y-5 min-h-full dark:bg-slate-950">
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Suppliers</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Suppliers</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage your product suppliers</p>
 		</div>
 		<div class="flex gap-2">
@@ -102,9 +102,10 @@
 	</div>
 
 	<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
-		<table class="w-full text-sm">
+		<table class="app-data-table w-full text-sm">
 			<thead>
-				<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+				<tr>
+					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Name</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide hidden sm:table-cell">Phone</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide hidden md:table-cell">Email</th>
@@ -115,13 +116,14 @@
 			<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 				{#if loading}
 					{#each Array(4) as _}
-						<tr>{#each Array(5) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
+						<tr>{#each Array(6) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
 					{/each}
 				{:else if suppliers.length === 0}
-					<tr><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No suppliers yet. Add one to get started.</td></tr>
+					<tr><td colspan="6" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No suppliers yet. Add one to get started.</td></tr>
 				{:else}
-					{#each suppliers as s}
+					{#each suppliers as s, idx}
 						<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+							<td class="px-4 py-2.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 							<td class="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">{s.name}</td>
 							<td class="px-4 py-2.5 text-slate-500 dark:text-slate-400 hidden sm:table-cell">{s.phone ?? '—'}</td>
 							<td class="px-4 py-2.5 text-slate-500 dark:text-slate-400 hidden md:table-cell">{s.email ?? '—'}</td>

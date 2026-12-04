@@ -4,7 +4,8 @@
 	import { emailService, validateEmail } from '$lib/services/email';
 	import { shopService, type ShopInfo } from '$lib/services/shop';
 	import { api } from '$lib/services/api';
-	import type { Sale } from '$lib/types';
+	import { authStore } from '$lib/stores/auth.svelte';
+	import type { Sale, SaleItem } from '$lib/types';
 	import { jsPDF } from 'jspdf';
 	import html2canvas from 'html2canvas';
 
@@ -48,6 +49,23 @@
 	function fmtTime(d: string) {
 		return new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 	}
+	function itemName(item: SaleItem) {
+		return item.product_name?.trim() || `Product ${item.product_id.slice(0, 8)}`;
+	}
+	function localDateInput(date: Date) {
+		return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+	}
+	function escapeHtml(value: string) {
+		return value.replace(/[&<>"']/g, (char) => ({
+			'&': '&amp;',
+			'<': '&lt;',
+			'>': '&gt;',
+			'"': '&quot;',
+			"'": '&#39;'
+		})[char] ?? char);
+	}
+	const currency = $derived(shopInfo?.shop.currency || shopInfo?.settings?.currency || 'KES');
+	const footerMessage = $derived((shopInfo?.settings?.receipt_footer?.trim() || 'Thank you for your business!').toUpperCase());
 	function toWa(num: string) {
 		const d = num.replace(/\D/g, '');
 		if (d.startsWith('0'))   return '254' + d.slice(1);
@@ -57,98 +75,103 @@
 	}
 
 	const receiptId = $derived(sale.id.slice(0, 10).toUpperCase());
+	const cashierName = $derived(sale.cashier_name?.trim() || authStore.user?.name || 'Cashier');
 	const lineItems = $derived(sale.items ?? []);
+	const receiptDate = $derived(sale.receipt_date?.slice(0, 10) || localDateInput(new Date(sale.created_at)));
 
 	function buildReceiptHTML(): string {
 		const shop = shopInfo?.shop;
-		const s    = shopInfo?.settings;
-		let itemsHtml = '';
-		for (const item of lineItems) {
-			itemsHtml += `<tr>
-				<td style="padding:4px 8px;font-size:10px;">${item.product_name || 'Item'}</td>
-				<td style="padding:4px 8px;font-size:10px;text-align:center;">${item.quantity}</td>
-				<td style="padding:4px 8px;font-size:10px;text-align:right;">${fmt(item.unit_price)}</td>
-				<td style="padding:4px 8px;font-size:10px;text-align:right;font-weight:bold;">${fmt(item.total)}</td>
-			</tr>`;
-		}
-
-		const discountRow = sale.discount > 0
-			? `<tr><td colspan="3" style="padding:3px 8px;font-size:10px;text-align:right;">Discount</td><td style="padding:3px 8px;font-size:10px;text-align:right;color:#d00;">-${fmt(sale.discount)}</td></tr>`
-			: '';
-		const taxRow = sale.tax > 0
-			? `<tr><td colspan="3" style="padding:3px 8px;font-size:10px;text-align:right;">Tax</td><td style="padding:3px 8px;font-size:10px;text-align:right;">${fmt(sale.tax)}</td></tr>`
-			: '';
+		const safeReceiptId = escapeHtml(receiptId);
+		const currencyLabel = escapeHtml(currency);
+		const itemsHtml = lineItems.map((item) => `
+			<tr>
+				<td class="item"><strong>${escapeHtml(itemName(item))}</strong><small>${item.quantity} × ${fmt(item.unit_price)}</small></td>
+				<td class="qty">${item.quantity}</td>
+				<td class="amount">${fmt(item.total)}</td>
+			</tr>`).join('');
+		const contact = [shop?.phone, shop?.email].filter((value): value is string => Boolean(value)).map((value) => escapeHtml(value)).join(' · ');
+		const address = [shop?.address, shop?.town, shop?.county].filter((value): value is string => Boolean(value)).map((value) => escapeHtml(value)).join(', ');
+		const customer = sale.customer_name ? `<div class="detail"><span>Customer</span><strong>${escapeHtml(sale.customer_name)}</strong></div>` : '';
+		const discountRow = sale.discount > 0 ? `<div class="total-row"><span>Discount</span><strong>−${fmt(sale.discount)}</strong></div>` : '';
+		const taxRow = sale.tax > 0 ? `<div class="total-row"><span>Tax</span><strong>${currencyLabel} ${fmt(sale.tax)}</strong></div>` : '';
 		const cashRows = sale.payment_method === 'cash'
-			? `<tr><td colspan="3" style="padding:4px 8px;font-size:10px;text-align:right;">Tendered</td><td style="padding:4px 8px;font-size:10px;text-align:right;">${fmt(amountTendered)}</td></tr>
-			   <tr><td colspan="3" style="padding:4px 8px;font-size:10px;text-align:right;">Change</td><td style="padding:4px 8px;font-size:10px;text-align:right;">${fmt(change)}</td></tr>`
+			? `<div class="detail"><span>Tendered</span><strong>${currencyLabel} ${fmt(amountTendered)}</strong></div>
+			   <div class="detail"><span>Change</span><strong>${currencyLabel} ${fmt(change)}</strong></div>`
 			: '';
-
-		const contact = [shop?.phone, shop?.email].filter(Boolean).join(' | ');
 
 		return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Receipt #${receiptId}</title>
+<title>Receipt #${safeReceiptId}</title>
 <style>
   @page { margin:0; size:80mm auto; }
   * { margin:0; padding:0; box-sizing:border-box; }
-  body { font-family:'Courier New',Courier,monospace; font-size:10px; color:#000; background:#fff; width:80mm; padding:12px 16px; }
-  .hdr { text-align:center; border-bottom:2px solid #000; padding-bottom:6px; margin-bottom:6px; }
-  .hdr .nm { font-size:13px; font-weight:bold; letter-spacing:2px; text-transform:uppercase; }
-  .hdr .sm { font-size:8px; color:#555; }
-  .ttl { text-align:center; font-size:9px; font-weight:bold; letter-spacing:3px; margin-bottom:6px; }
-  .inf { font-size:8px; border-bottom:1px dashed #999; padding-bottom:4px; margin-bottom:6px; }
-  .inf l { display:flex; justify-content:space-between; }
-  .tbl { width:100%; border-collapse:collapse; }
-  .tbl th { font-size:8px; text-align:left; border-bottom:1px solid #000; padding:3px 8px; }
-  .tbl th.r { text-align:right; }
-  .tbl th.c { text-align:center; }
-  .tot { font-size:9px; margin-bottom:6px; }
-  .tot l { display:flex; justify-content:space-between; padding:2px 8px; }
-  .tot .gr { border-top:2px solid #000; margin-top:2px; padding-top:4px; font-size:11px; font-weight:bold; }
-  .pay { border-top:1px dashed #999; padding-top:4px; font-size:9px; margin-bottom:8px; }
-  .pay l { display:flex; justify-content:space-between; padding:1px 8px; }
-  .ftr { border-top:2px solid #000; padding-top:6px; text-align:center; font-size:8px; }
-  .bc { margin:6px auto 0; width:120px; height:24px; background:repeating-linear-gradient(90deg,#000 0,#000 2px,transparent 2px,transparent 4px); }
+  body { width:80mm; padding:6mm; color:#111; background:#fff; font:10px/1.45 Inter,"Segoe UI",Arial,sans-serif; }
+  .brand { text-align:center; padding:8px 0 12px; border-bottom:1px solid #111; }
+  .name { font-size:19px; line-height:1.2; font-weight:800; letter-spacing:.2px; overflow-wrap:anywhere; }
+  .business { margin-top:4px; color:#111; font-size:9px; }
+  .receipt-title { margin-top:9px; color:#111; font-size:9px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; }
+  .details { margin-top:10px; padding:8px 9px; background:#f4f4f4; }
+  .detail { display:flex; justify-content:space-between; gap:8px; padding:2px 0; font-size:9px; }
+  .detail span { color:#111; }
+  .detail strong { text-align:right; overflow-wrap:anywhere; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; }
+  th { padding:5px 0; border-bottom:1px solid #111; color:#111; font-size:9px; text-align:left; text-transform:uppercase; letter-spacing:.5px; }
+  th.qty, td.qty { width:28px; text-align:center; }
+  th.amount, td.amount { text-align:right; }
+  td { padding:7px 0; border-bottom:1px solid #d4d4d4; vertical-align:top; }
+  td.item { overflow-wrap:anywhere; }
+  td.item strong { display:block; font-size:10px; }
+  td.item small { display:block; margin-top:1px; color:#111; font-size:9px; }
+  .totals { padding:9px 0; border-bottom:1px solid #111; }
+  .total-row { display:flex; justify-content:space-between; gap:8px; padding:2px 0; font-size:10px; }
+  .grand { display:flex; justify-content:space-between; align-items:baseline; gap:6px; margin-top:7px; padding:9px; border-radius:2px; background:#111; color:#fff; font-size:11px; font-weight:700; }
+  .grand strong { color:#fff; font-size:15px; }
+  .payment { padding:9px 0; border-bottom:1px solid #111; }
+  .payment-label { font-size:9px; color:#111; text-transform:uppercase; letter-spacing:1px; }
+  .method { margin:2px 0 4px; font-size:11px; font-weight:700; text-transform:capitalize; }
+  .footer { padding-top:11px; text-align:center; }
+  .thanks { font-size:11px; font-weight:700; }
+  .footer-note { margin-top:4px; color:#111; font-size:9px; }
+  .receipt-id { margin-top:9px; padding-top:7px; border-top:1px dashed #111; color:#111; font-size:9px; letter-spacing:.8px; }
+  @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style>
 </head>
 <body>
-  <div class="hdr">
-    <div class="nm">${shop?.name || 'MAESTRO POS'}</div>
-    ${shop?.address ? `<div class="sm">${shop.address}</div>` : ''}
-    ${contact ? `<div class="sm">${contact}</div>` : ''}
-  </div>
-  <div class="ttl">* * * R E C E I P T * * *</div>
-  <div class="inf">
-    <l><span>Receipt No.</span><span style="font-weight:bold;">#${receiptId}</span></l>
-    <l><span>Date</span><span>${fmtDate(sale.created_at)}</span></l>
-    <l><span>Time</span><span>${fmtTime(sale.created_at)}</span></l>
-    <l><span>Cashier</span><span>${sale.cashier_name || '—'}</span></l>
-    ${sale.customer_name ? `<l><span>Customer</span><span>${sale.customer_name}</span></l>` : ''}
-    ${loyaltyPhone ? `<l><span>Phone</span><span>${loyaltyPhone}</span></l>` : ''}
-  </div>
-  <table class="tbl">
-    <thead><tr><th>ITEM</th><th class="c">QTY</th><th class="r">PRICE</th><th class="r">AMOUNT</th></tr></thead>
+  <header class="brand">
+    <div class="name">${escapeHtml(shop?.name || 'One Point POS')}</div>
+    ${address ? `<div class="business">${address}</div>` : ''}
+    ${contact ? `<div class="business">${contact}</div>` : ''}
+    <div class="receipt-title">Sales receipt</div>
+  </header>
+  <section class="details">
+    <div class="detail"><span>Receipt</span><strong>#${safeReceiptId}</strong></div>
+    <div class="detail"><span>Date &amp; time</span><strong>${fmtDate(`${receiptDate}T12:00:00`)} · ${fmtTime(sale.created_at)}</strong></div>
+    <div class="detail"><span>Served by</span><strong>${escapeHtml(cashierName)}</strong></div>
+    ${customer}
+    ${loyaltyPhone ? `<div class="detail"><span>Phone</span><strong>${escapeHtml(loyaltyPhone)}</strong></div>` : ''}
+  </section>
+  <table>
+    <thead><tr><th>Item</th><th class="qty">Qty</th><th class="amount">Amount</th></tr></thead>
     <tbody>${itemsHtml}</tbody>
   </table>
-  <div class="tot">
-    <l><span>Subtotal</span><span>${fmt(sale.subtotal)}</span></l>
-    ${discountRow ? `<l style="color:#d00;"><span>Discount</span><span>-${fmt(sale.discount)}</span></l>` : ''}
+  <section class="totals">
+    <div class="total-row"><span>Subtotal</span><strong>${currencyLabel} ${fmt(sale.subtotal)}</strong></div>
+    ${discountRow}
     ${taxRow}
-    <l class="gr"><span>TOTAL</span><span style="font-size:12px;">KES ${fmt(sale.total)}</span></l>
-  </div>
-  <div class="pay">
-    <l><span>Payment</span><span style="font-weight:bold;text-transform:uppercase;">${sale.payment_method}</span></l>
+    <div class="grand"><span>Total paid</span><strong>${currencyLabel} ${fmt(sale.total)}</strong></div>
+  </section>
+  <section class="payment">
+    <div class="payment-label">Payment method</div>
+    <div class="method">${escapeHtml(sale.payment_method)}</div>
     ${cashRows}
-  </div>
-  <div class="ftr">
-    <p style="font-style:italic;">${s?.receipt_footer || 'Thank you for your business!'}</p>
-    <p style="margin-top:4px;letter-spacing:1px;">* * * * * * * * * * * * * * * * *</p>
-    <div class="bc"></div>
-    <p style="margin-top:2px;font-size:7px;letter-spacing:2px;">${receiptId}</p>
-    <p style="margin-top:4px;font-size:7px;color:#999;">Powered by One Point POS</p>
-  </div>
+  </section>
+  <footer class="footer">
+    <p class="thanks">${escapeHtml(footerMessage)}</p>
+    <p class="footer-note">Goods once sold are not returnable.</p>
+    <p class="receipt-id">RECEIPT #${safeReceiptId} · ONE POINT POS</p>
+  </footer>
 </body>
 </html>`;
 	}
@@ -172,9 +195,9 @@
 				backgroundColor: '#ffffff'
 			});
 			const imgData = canvas.toDataURL('image/png');
-			const pdf = new jsPDF('p', 'mm', [80, 297]);
 			const imgW = 80;
 			const imgH = (canvas.height / canvas.width) * imgW;
+			const pdf = new jsPDF('p', 'mm', [imgW, imgH]);
 			pdf.addImage(imgData, 'PNG', 0, 0, imgW, imgH);
 			pdf.save(`receipt-${receiptId}.pdf`);
 		} catch (e) {
@@ -365,69 +388,71 @@
 				</button>
 			</div>
 			<div class="flex-1 flex justify-center py-6 px-4">
-				<div bind:this={receiptRef} class="w-[80mm] bg-white shadow-lg px-5 py-4" style="font-family:'Courier New',Courier,monospace;font-size:10px;color:#000;">
-
-					<div style="text-align:center;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:6px;">
-						<p style="font-size:13px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;">{shopInfo?.shop?.name || 'MAESTRO POS'}</p>
-						{#if shopInfo?.shop?.address}<p style="font-size:8px;margin-top:1px;">{shopInfo.shop.address}</p>{/if}
+				<div bind:this={receiptRef} class="w-[80mm] bg-white shadow-lg px-5 py-6" style="font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:10px;line-height:1.45;color:#111;">
+					<header style="text-align:center;padding:8px 0 12px;border-bottom:1px solid #111;">
+						<p style="font-size:19px;line-height:1.2;font-weight:800;letter-spacing:.2px;overflow-wrap:anywhere;">{shopInfo?.shop?.name || 'One Point POS'}</p>
+						{#if shopInfo?.shop?.address || shopInfo?.shop?.town || shopInfo?.shop?.county}
+							<p style="margin-top:4px;color:#111;font-size:9px;">{[shopInfo?.shop?.address, shopInfo?.shop?.town, shopInfo?.shop?.county].filter(Boolean).join(', ')}</p>
+						{/if}
 						{#if shopInfo?.shop?.phone || shopInfo?.shop?.email}
-							<p style="font-size:8px;margin-top:1px;">{shopInfo?.shop?.phone ?? ''}{shopInfo?.shop?.phone && shopInfo?.shop?.email ? ' | ' : ''}{shopInfo?.shop?.email ?? ''}</p>
+							<p style="margin-top:4px;color:#111;font-size:9px;">{shopInfo?.shop?.phone ?? ''}{shopInfo?.shop?.phone && shopInfo?.shop?.email ? ' · ' : ''}{shopInfo?.shop?.email ?? ''}</p>
 						{/if}
-					</div>
+						<p style="margin-top:9px;color:#111;font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Sales receipt</p>
+					</header>
 
-					<p style="text-align:center;font-size:9px;font-weight:bold;letter-spacing:3px;margin-bottom:6px;">* * * R E C E I P T * * *</p>
+					<section style="margin-top:10px;padding:8px 9px;background:#f4f4f4;font-size:9px;">
+						<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span style="color:#111;">Receipt</span><strong>#{receiptId}</strong></div>
+						<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span style="color:#111;">Date &amp; time</span><strong style="text-align:right;">{fmtDate(`${receiptDate}T12:00:00`)} · {fmtTime(sale.created_at)}</strong></div>
+						<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span style="color:#111;">Served by</span><strong>{cashierName}</strong></div>
+						{#if sale.customer_name}<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span style="color:#111;">Customer</span><strong>{sale.customer_name}</strong></div>{/if}
+						{#if loyaltyPhone}<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span style="color:#111;">Phone</span><strong>{loyaltyPhone}</strong></div>{/if}
+					</section>
 
-					<div style="font-size:8px;margin-bottom:6px;border-bottom:1px dashed #999;padding-bottom:4px;">
-						<div style="display:flex;justify-content:space-between;"><span>Receipt No.</span><span style="font-weight:bold;">#{receiptId}</span></div>
-						<div style="display:flex;justify-content:space-between;"><span>Date</span><span>{fmtDate(sale.created_at)}</span></div>
-						<div style="display:flex;justify-content:space-between;"><span>Time</span><span>{fmtTime(sale.created_at)}</span></div>
-						<div style="display:flex;justify-content:space-between;"><span>Cashier</span><span>{sale.cashier_name || '—'}</span></div>
-						{#if sale.customer_name}<div style="display:flex;justify-content:space-between;"><span>Customer</span><span>{sale.customer_name}</span></div>{/if}
-						{#if loyaltyPhone}<div style="display:flex;justify-content:space-between;"><span>Phone</span><span>{loyaltyPhone}</span></div>{/if}
-					</div>
+					<table style="width:100%;border-collapse:collapse;margin-top:10px;">
+						<thead>
+							<tr style="border-bottom:1px solid #111;color:#111;font-size:9px;letter-spacing:.5px;text-transform:uppercase;">
+								<th style="padding:4px 0;text-align:left;">Item</th>
+								<th style="width:28px;padding:4px 0;text-align:center;">Qty</th>
+								<th style="padding:4px 0;text-align:right;">Amount</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each lineItems as item}
+								<tr style="border-bottom:1px solid #d4d4d4;">
+									<td style="padding:6px 0;overflow-wrap:anywhere;">
+										<strong style="display:block;font-size:10px;">{itemName(item)}</strong>
+										<small style="display:block;margin-top:1px;color:#111;font-size:9px;">{item.quantity} × {fmt(item.unit_price)}</small>
+									</td>
+									<td style="padding:6px 0;text-align:center;vertical-align:top;">{item.quantity}</td>
+									<td style="padding:6px 0;text-align:right;vertical-align:top;font-weight:600;">{fmt(item.total)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 
-					<div style="border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px;">
-						<div style="display:flex;justify-content:space-between;font-size:8px;font-weight:bold;margin-bottom:3px;padding-bottom:2px;border-bottom:1px solid #000;">
-							<span style="flex:1;">ITEM</span>
-							<span style="width:50px;text-align:center;">QTY</span>
-							<span style="width:70px;text-align:right;">AMOUNT</span>
+					<section style="padding:9px 0;border-bottom:1px solid #111;font-size:10px;">
+						<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span>Subtotal</span><strong>{currency} {fmt(sale.subtotal)}</strong></div>
+						{#if sale.discount > 0}<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span>Discount</span><strong>−{fmt(sale.discount)}</strong></div>{/if}
+						{#if sale.tax > 0}<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span>Tax</span><strong>{currency} {fmt(sale.tax)}</strong></div>{/if}
+						<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-top:7px;padding:9px;border-radius:2px;background:#111;color:#fff;font-size:11px;font-weight:700;">
+							<span>Total paid</span><strong style="color:#fff;font-size:15px;">{currency} {fmt(sale.total)}</strong>
 						</div>
-						{#each lineItems as item}
-							<div style="margin-bottom:3px;">
-								<p style="font-size:8px;font-weight:600;margin:0;">{item.product_name || 'Item'}</p>
-								<div style="display:flex;justify-content:space-between;padding-left:4px;font-size:8px;">
-									<span style="flex:1;">@ {fmt(item.unit_price)}</span>
-									<span style="width:50px;text-align:center;">{item.quantity}</span>
-									<span style="width:70px;text-align:right;font-weight:bold;">{fmt(item.total)}</span>
-								</div>
-							</div>
-						{/each}
-					</div>
+					</section>
 
-					<div style="font-size:9px;margin-bottom:6px;">
-						<div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>{fmt(sale.subtotal)}</span></div>
-						{#if sale.discount > 0}<div style="display:flex;justify-content:space-between;"><span>Discount</span><span style="color:#d00;">-{fmt(sale.discount)}</span></div>{/if}
-						{#if sale.tax > 0}<div style="display:flex;justify-content:space-between;"><span>Tax</span><span>{fmt(sale.tax)}</span></div>{/if}
-						<div style="display:flex;justify-content:space-between;font-weight:bold;border-top:2px solid #000;margin-top:3px;padding-top:3px;font-size:11px;">
-							<span>TOTAL</span><span style="font-size:12px;">KES {fmt(sale.total)}</span>
-						</div>
-					</div>
-
-					<div style="border-top:1px dashed #999;padding-top:4px;font-size:9px;margin-bottom:8px;">
-						<div style="display:flex;justify-content:space-between;"><span>Payment</span><span style="font-weight:bold;text-transform:uppercase;">{sale.payment_method}</span></div>
+					<section style="padding:9px 0;border-bottom:1px solid #111;">
+						<p style="color:#111;font-size:9px;letter-spacing:1px;text-transform:uppercase;">Payment method</p>
+						<p style="margin:2px 0 4px;font-size:11px;font-weight:700;text-transform:capitalize;">{sale.payment_method}</p>
 						{#if sale.payment_method === 'cash'}
-							<div style="display:flex;justify-content:space-between;"><span>Tendered</span><span>{fmt(amountTendered)}</span></div>
-							<div style="display:flex;justify-content:space-between;"><span>Change</span><span>{fmt(change)}</span></div>
+							<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;font-size:9px;"><span style="color:#111;">Tendered</span><strong>{currency} {fmt(amountTendered)}</strong></div>
+							<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;font-size:9px;"><span style="color:#111;">Change</span><strong>{currency} {fmt(change)}</strong></div>
 						{/if}
-					</div>
+					</section>
 
-					<div style="border-top:2px solid #000;padding-top:6px;text-align:center;font-size:8px;">
-						<p style="font-style:italic;">{shopInfo?.settings?.receipt_footer || 'Thank you for your business!'}</p>
-						<p style="margin-top:4px;letter-spacing:1px;">* * * * * * * * * * * * * * * * *</p>
-						<div style="margin:6px auto 0;width:120px;height:24px;background:repeating-linear-gradient(90deg,#000 0,#000 2px,transparent 2px,transparent 4px);"></div>
-						<p style="margin-top:2px;font-size:7px;letter-spacing:2px;">{receiptId}</p>
-						<p style="margin-top:4px;font-size:7px;color:#999;">Powered by One Point POS</p>
-					</div>
+					<footer style="padding-top:10px;text-align:center;">
+						<p style="font-size:11px;font-weight:700;">{footerMessage}</p>
+						<p style="margin-top:4px;color:#111;font-size:9px;">Goods once sold are not returnable.</p>
+						<p style="margin-top:9px;padding-top:7px;border-top:1px dashed #111;color:#111;font-size:9px;letter-spacing:.8px;">RECEIPT #{receiptId} · ONE POINT POS</p>
+					</footer>
 				</div>
 			</div>
 		</div>

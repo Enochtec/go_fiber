@@ -47,19 +47,30 @@ func (r *InventoryRepo) CreateAdjustment(tx *sqlx.Tx, shopID string, adj *models
 func (r *InventoryRepo) GetDashboardStats(shopID string) (*models.DashboardStats, error) {
 	stats := &models.DashboardStats{}
 	err := r.db.Get(stats, `
-		SELECT
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND shop_id=$1), 0) AS today_sales,
-			COALESCE((SELECT COUNT(*) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND shop_id=$1), 0) AS today_orders,
-			COALESCE((SELECT AVG(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND shop_id=$1), 0) AS today_avg_sale,
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND payment_method='cash' AND shop_id=$1), 0) AS today_cash_sales,
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND payment_method='mpesa' AND shop_id=$1), 0) AS today_mpesa,
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE AND payment_method='card' AND shop_id=$1), 0) AS today_card,
-			COALESCE((SELECT COUNT(*) FROM products WHERE is_active=TRUE AND shop_id=$1), 0) AS total_products,
-			COALESCE((SELECT COUNT(*) FROM products WHERE is_active=TRUE AND stock_qty>0 AND stock_qty<=reorder_level AND shop_id=$1), 0) AS low_stock_count,
-			COALESCE((SELECT COUNT(*) FROM products WHERE is_active=TRUE AND stock_qty=0 AND shop_id=$1), 0) AS out_of_stock,
-			COALESCE((SELECT COUNT(*) FROM customers WHERE shop_id=$1), 0) AS total_customers,
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND TO_CHAR(created_at,'YYYY-MM')=TO_CHAR(NOW(),'YYYY-MM') AND shop_id=$1), 0) AS month_sales,
-			COALESCE((SELECT SUM(total) FROM sales WHERE status='completed' AND DATE(created_at)=CURRENT_DATE-1 AND shop_id=$1), 0) AS yesterday_sales
+		WITH sales_stats AS (
+			SELECT
+				COALESCE(SUM(total) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'), 0) AS today_sales,
+				COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day') AS today_orders,
+				COALESCE(AVG(total) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'), 0) AS today_avg_sale,
+				COALESCE(SUM(total) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day' AND payment_method='cash'), 0) AS today_cash_sales,
+				COALESCE(SUM(total) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day' AND payment_method='mpesa'), 0) AS today_mpesa,
+				COALESCE(SUM(total) FILTER (WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day' AND payment_method='card'), 0) AS today_card,
+				COALESCE(SUM(total) FILTER (WHERE created_at >= date_trunc('month', CURRENT_DATE)), 0) AS month_sales,
+				COALESCE(SUM(total) FILTER (WHERE created_at >= CURRENT_DATE - INTERVAL '1 day' AND created_at < CURRENT_DATE), 0) AS yesterday_sales
+			FROM sales
+			WHERE status = 'completed' AND shop_id = $1
+				AND created_at >= LEAST(CURRENT_DATE - INTERVAL '1 day', date_trunc('month', CURRENT_DATE))
+				AND created_at < CURRENT_DATE + INTERVAL '1 day'
+		), product_stats AS (
+			SELECT
+				COUNT(*) AS total_products,
+				COUNT(*) FILTER (WHERE stock_qty > 0 AND stock_qty <= reorder_level) AS low_stock_count,
+				COUNT(*) FILTER (WHERE stock_qty = 0) AS out_of_stock
+			FROM products WHERE is_active = TRUE AND shop_id = $1
+		)
+		SELECT sales_stats.*, product_stats.*,
+			(SELECT COUNT(*) FROM customers WHERE shop_id = $1) AS total_customers
+		FROM sales_stats CROSS JOIN product_stats
 	`, shopID)
 	return stats, err
 }

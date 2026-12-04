@@ -48,7 +48,7 @@
 		return new Intl.NumberFormat('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 	}
 
-	async function handleExport(_fmt: 'csv', scope: 'all' | 'filtered' | 'current' | 'selected') {
+	async function handleExport(format: 'xlsx' | 'csv', scope: 'all' | 'filtered' | 'current' | 'selected') {
 		const info = await shopService.getInfo();
 		const shopName = info?.shop?.name ?? 'Export';
 		const userName = authStore.user?.name ?? 'System';
@@ -64,7 +64,7 @@
 			});
 			data = res.data ?? [];
 		}
-		await exportProducts(data, shopName, userName);
+		await exportProducts(data, shopName, userName, format);
 	}
 
 	async function fetchProducts() {
@@ -80,7 +80,7 @@
 			products = res.data ?? [];
 			total = res.total ?? 0;
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to load products');
+			notify.error(err, 'We could not load products. Please try again.');
 		} finally {
 			loading = false;
 		}
@@ -130,7 +130,17 @@
 			fetchProducts();
 			invalidation.invalidateProducts();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Save failed');
+				const message = err instanceof Error ? err.message : '';
+			if (!editingProduct && message.toLowerCase().includes('product with this name already exists')) {
+				search = form.name.trim();
+				categoryFilter = '';
+				lowStockFilter = false;
+				page = 1;
+				await fetchProducts();
+				notify.error('That product already exists. Showing the matching product.');
+			} else {
+				notify.error(err, 'We could not save this product. Check the details and try again.');
+			}
 		} finally {
 			submitting = false;
 		}
@@ -144,7 +154,7 @@
 			fetchProducts();
 			invalidation.invalidateProducts();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Delete failed');
+			notify.error(err, 'We could not delete this product. Please try again.');
 		}
 	}
 
@@ -160,9 +170,9 @@
 <div class="p-3 md:p-4 space-y-3 dark:bg-slate-950 min-h-full">
 
 	<!-- Page header -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pl-2 border-l-2 border-emerald-500">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pl-2 border-l-2 border-blue-500">
 		<div>
-			<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Products</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Products</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
 				{total} product{total !== 1 ? 's' : ''} total
 			</p>
@@ -171,7 +181,7 @@
 			<button onclick={() => showExport = true} class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50 transition-all">
 				<Download size={13} /> Export
 			</button>
-			<button onclick={openCreate} class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-all active:scale-95">
+			<button onclick={openCreate} class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-all active:scale-95">
 				<Plus size={14} /> Add Product
 			</button>
 		</div>
@@ -199,7 +209,7 @@
 			{/each}
 		</select>
 		<label class="inline-flex items-center gap-1.5 rounded-[1px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 cursor-pointer shadow-sm select-none">
-			<input type="checkbox" bind:checked={lowStockFilter} onchange={() => { page = 1; fetchProducts(); }} class="rounded accent-teal-600" />
+			<input type="checkbox" bind:checked={lowStockFilter} onchange={() => { page = 1; fetchProducts(); }} class="rounded accent-blue-600" />
 			Low Stock Only
 		</label>
 	</div>
@@ -207,9 +217,10 @@
 	<!-- Table card -->
 		<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
 			<div class="overflow-x-auto">
-			<table class="w-full text-sm">
+			<table class="app-data-table w-full text-sm">
 				<thead>
-					<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+					<tr>
+						<th class="px-3 py-1.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 						<th class="px-3 py-1.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-10">Image</th>
 						<th class="px-3 py-1.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Product</th>
 						<th class="px-3 py-1.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Category</th>
@@ -224,7 +235,7 @@
 					{#if loading}
 						{#each Array(8) as _}
 							<tr>
-								{#each Array(8) as _}
+								{#each Array(9) as _}
 									<td class="px-3 py-1.5">
 										<div class="h-4 bg-slate-100 dark:bg-slate-700 animate-pulse"></div>
 									</td>
@@ -233,7 +244,7 @@
 						{/each}
 					{:else if products.length === 0}
 						<tr>
-							<td colspan="8" class="px-5 py-16 text-center">
+							<td colspan="9" class="px-5 py-16 text-center">
 								<div class="flex flex-col items-center gap-3 text-slate-400 dark:text-slate-500">
 									<Package size={40} class="opacity-30" />
 									<p class="text-sm font-medium">No products found</p>
@@ -242,11 +253,12 @@
 							</td>
 						</tr>
 					{:else}
-						{#each products as p}
+						{#each products as p, idx}
 							{@const margin = p.buying_price > 0 ? ((p.selling_price - p.buying_price) / p.buying_price * 100) : 0}
 							<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors group">
+								<td class="px-3 py-1.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 								<td class="px-3 py-1.5">
-									<div class="h-8 w-8 rounded-[1px] overflow-hidden bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
+									<div class="h-8 w-8 rounded-[1px] overflow-hidden bg-transparent flex items-center justify-center">
 										{#if p.image_url}
 											<img src={p.image_url} alt={p.name} class="h-full w-full object-cover" loading="lazy" />
 										{:else}
@@ -267,7 +279,7 @@
 								</td>
 								<td class="px-3 py-1.5">
 									{#if p.category_name}
-										<span class="inline-flex rounded-[1px] bg-slate-100 dark:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+										<span class="inline-flex text-xs font-medium text-slate-600 dark:text-slate-300">
 											{p.category_name}
 										</span>
 									{:else}
@@ -282,15 +294,15 @@
 								</td>
 								<td class="px-3 py-1.5 text-center">
 									{#if p.stock_qty === 0}
-										<span class="inline-flex items-center gap-1 rounded-[1px] bg-red-100 dark:bg-red-900/30 px-2.5 py-1 text-xs font-semibold text-red-700 dark:text-red-400">
+										<span class="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400">
 											<AlertTriangle size={10} /> Out of stock
 										</span>
 									{:else if p.stock_qty <= p.reorder_level}
-										<span class="inline-flex items-center gap-1 rounded-[1px] bg-amber-100 dark:bg-amber-900/30 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+										<span class="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
 											<AlertTriangle size={10} /> Low: {p.stock_qty}
 										</span>
 									{:else}
-										<span class="inline-flex rounded-[1px] bg-emerald-100 dark:bg-emerald-900/30 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+										<span class="inline-flex text-xs font-semibold text-emerald-700 dark:text-emerald-400">
 											{p.stock_qty}
 										</span>
 									{/if}

@@ -1,7 +1,8 @@
 import { db, type OfflineSale, type OfflineSaleItem } from './db';
-import { api } from './api';
+import { api, NetworkError } from './api';
 import { enqueueSync } from './sync.svelte';
 import { connectionStatus, isOnline } from './connection';
+import { authStore } from '$lib/stores/auth.svelte';
 import type { Product, Category, Customer, Supplier, DashboardStats, DailySalesRow, InventoryValueRow, TopProductRow, Purchase, StockAdjustment } from '$lib/types';
 import type { ProductFilter } from './products';
 import type { CustomerInput } from './customers';
@@ -16,6 +17,68 @@ function isLocalId(id: string): boolean {
 	return id.startsWith('local_');
 }
 
+function normalizedShopId(value: unknown): string | null {
+	if (typeof value === 'string') return value || null;
+	if (value && typeof value === 'object' && 'Valid' in value && 'String' in value) {
+		const nullableString = value as { Valid: unknown; String: unknown };
+		return nullableString.Valid === true && typeof nullableString.String === 'string'
+			? nullableString.String
+			: null;
+	}
+	return null;
+}
+
+function currentShopId(): string | null {
+	return normalizedShopId(authStore.user?.shop_id);
+}
+
+function belongsToCurrentShop(record: { shop_id?: unknown }): boolean {
+	const shopId = currentShopId();
+	return shopId !== null && normalizedShopId(record.shop_id) === shopId;
+}
+
+function requireCurrentShopId(): string {
+	const shopId = currentShopId();
+	if (!shopId) throw new Error('You must be signed in to a shop to manage products or categories');
+	return shopId;
+}
+
+function invalidateProductCaches() {
+	api.invalidate('/products');
+	api.invalidate('/categories');
+}
+
+async function clearCategoryReferences(categoryId: string): Promise<void> {
+	const shopId = requireCurrentShopId();
+	await db.transaction('rw', db.products, db.syncQueue, async () => {
+		const products = await db.products.where('category_id').equals(categoryId).toArray();
+		for (const product of products) {
+			if (normalizedShopId(product.shop_id) === shopId) {
+				await db.products.update(product.id, { category_id: null, category_name: null });
+			}
+		}
+
+		const queuedItems = await db.syncQueue.where('shop_id').equals(shopId).toArray();
+		for (const item of queuedItems) {
+			if (
+				item.entity === 'product' &&
+				item.payload &&
+				typeof item.payload === 'object' &&
+				'category_id' in item.payload &&
+				(item.payload as { category_id?: unknown }).category_id === categoryId
+			) {
+				await db.syncQueue.update(item.id!, {
+					payload: { ...item.payload, category_id: null }
+				});
+			}
+		}
+	});
+}
+
+function shouldFallBackOffline(error: unknown): boolean {
+	return error instanceof NetworkError;
+}
+
 // ─── Helpers ───────────────────────────────────────────────────────
 function getConnectionStatus(): 'online' | 'offline' {
 	let status: 'online' | 'offline' = 'online';
@@ -27,42 +90,92 @@ function getConnectionStatus(): 'online' | 'offline' {
 }
 
 // ─── Products ──────────────────────────────────────────────────────
-async function cacheProducts() {
+async function cacheProducts(): Promise<boolean> {
 	try {
-		const res = await api.get<{ success: boolean; data: Product[]; total: number }>('/products?limit=10000');
-		if (res?.data) {
-			let page = res.data;
-			const total = res.total ?? page.length;
-			while (page.length < total) {
-				const nextPage = Math.floor(page.length / 100) + 1;
-				const next = await api.get<{ success: boolean; data: Product[]; total: number }>(
-					`/products?limit=100&page=${nextPage}`
-				);
-				if (!next.data?.length) break;
-				page = page.concat(next.data);
-			}
-			await db.products.clear();
-			await db.products.bulkPut(page);
-		}
-	} catch {
+		const pageSize = 100;
+		const products: Product[] = [];
+		let total = 0;
+		let page = 1;
+		do {
+			const response = await api.get<{ success: boolean; data: Product[]; total: number }>(
+				`/products?limit=${pageSize}&page=${page}`
+			);
+			products.push(...(response.data ?? []));
+			total = response.total ?? products.length;
+			if (response.data.length === 0) break;
+			page++;
+		} while (products.length < total);
+
+		const shopProducts = await db.products
+			.toCollection()
+			.filter((product) => belongsToCurrentShop(product) && !product.id.startsWith('local_'))
+			.toArray();
+		const serverIds = new Set(products.map((product) => product.id));
+		const staleIds = shopProducts.filter((product) => !serverIds.has(product.id)).map((product) => product.id);
+
+		await db.transaction('rw', db.products, async () => {
+			if (staleIds.length) await db.products.bulkDelete(staleIds);
+			if (products.length) await db.products.bulkPut(products);
+		});
+		return true;
+	} catch (error) {
+		if (!shouldFallBackOffline(error)) throw error;
 		// silently fail
+		return false;
 	}
 }
 
-async function cacheCategories() {
+async function cacheCategories(): Promise<boolean> {
 	try {
 		const res = await api.get<{ success: boolean; data: Category[] }>('/categories');
 		if (res?.data) {
-			await db.categories.clear();
-			await db.categories.bulkPut(res.data);
+			const shopCategories = await db.categories
+				.toCollection()
+				.filter((category) => belongsToCurrentShop(category) && !category.id.startsWith('local_'))
+				.toArray();
+			const serverIds = new Set(res.data.map((category) => category.id));
+			const staleIds = shopCategories.filter((category) => !serverIds.has(category.id)).map((category) => category.id);
+
+			await db.transaction('rw', db.categories, async () => {
+				if (staleIds.length) await db.categories.bulkDelete(staleIds);
+				if (res.data.length) await db.categories.bulkPut(res.data);
+			});
+			return true;
 		}
-	} catch {
-		// silently fail
+		return false;
+	} catch (error) {
+		if (!shouldFallBackOffline(error)) throw error;
+		return false;
 	}
 }
 
+let localCacheRefresh: Promise<void> | null = null;
+const LOCAL_CACHE_MAX_AGE = 15 * 60 * 1000;
+
 export async function refreshLocalCache() {
-	await Promise.all([cacheProducts(), cacheCategories()]);
+	if (localCacheRefresh) return localCacheRefresh;
+	localCacheRefresh = (async () => {
+		const shopId = currentShopId();
+		if (!shopId) return;
+		const refreshKey = `catalog_last_refresh:${shopId}`;
+		const lastRefresh = await db.meta.get(refreshKey);
+		const hasProducts = (await db.products.filter(belongsToCurrentShop).count()) > 0;
+		if (hasProducts && lastRefresh && Date.now() - Number(lastRefresh.value) < LOCAL_CACHE_MAX_AGE) return;
+		const refreshed = await Promise.all([cacheProducts(), cacheCategories()]);
+		if (refreshed.every(Boolean)) {
+			await db.meta.put({ key: refreshKey, value: String(Date.now()) });
+		}
+	})();
+	try {
+		await localCacheRefresh;
+	} finally {
+		localCacheRefresh = null;
+	}
+}
+
+async function cacheProductPage(products: Product[]): Promise<void> {
+	if (!products.length) return;
+	await db.products.bulkPut(products);
 }
 
 export const offlineProducts = {
@@ -71,17 +184,17 @@ export const offlineProducts = {
 		if (online) {
 			try {
 				const res = await api.get<any>('/products' + buildQuery(filter as Record<string, string | number | boolean | undefined>));
-				await cacheProducts();
-				await cacheCategories();
+				await cacheProductPage(res.data ?? []);
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through to offline
 			}
 		}
 
 		if (filter.search) {
 			const q = filter.search.toLowerCase();
-			const all = (await db.products.toArray()).filter((p) => p.is_active !== false);
+			const all = (await db.products.toArray()).filter((p) => p.is_active !== false && belongsToCurrentShop(p));
 			const filtered = all.filter(
 				(p) =>
 					p.name.toLowerCase().includes(q) ||
@@ -97,7 +210,7 @@ export const offlineProducts = {
 			};
 		}
 
-		let all = (await db.products.toArray()).filter((p) => p.is_active !== false);
+		let all = (await db.products.toArray()).filter((p) => p.is_active !== false && belongsToCurrentShop(p));
 		if (filter.category_id) all = all.filter((p) => p.category_id === filter.category_id);
 		if (filter.low_stock) all = all.filter((p) => p.stock_qty <= p.reorder_level);
 		const total = all.length;
@@ -122,11 +235,13 @@ export const offlineProducts = {
 				const res = await api.get<{ success: boolean; data: Product }>(`/products/${id}`);
 				if (res?.data) await db.products.put(res.data);
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through
 			}
 		}
 		const product = await db.products.get(id);
+		if (product && !belongsToCurrentShop(product)) return { success: false, data: undefined };
 		return { success: !!product, data: product };
 	},
 
@@ -137,11 +252,12 @@ export const offlineProducts = {
 				const res = await api.get<{ success: boolean; data: Product }>(`/products/barcode/${barcode}`);
 				if (res?.data) await db.products.put(res.data);
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through
 			}
 		}
-		const product = await db.products.where('barcode').equals(barcode).first();
+		const product = await db.products.where('barcode').equals(barcode).filter(belongsToCurrentShop).first();
 		return { success: !!product, data: product };
 	},
 
@@ -150,18 +266,35 @@ export const offlineProducts = {
 		if (online) {
 			try {
 				const res = await api.post<{ success: boolean; data: Product }>('/products', data);
-				if (res?.data) await db.products.put(res.data);
+				if (res?.data) {
+					await db.products.put(res.data);
+					invalidateProductCaches();
+				}
 				return res;
 			} catch (err) {
-				if (err instanceof Error && err.message.toLowerCase().includes('already exists')) throw err;
+				if (!shouldFallBackOffline(err)) {
+					if (err instanceof Error && err.message.toLowerCase().includes('already exists')) invalidateProductCaches();
+					throw err;
+				}
 				// fall through
 			}
 		}
-		const duplicate = await db.products.filter((product) => product.is_active && product.name.trim().toLowerCase() === String(data.name).trim().toLowerCase()).count();
+		const duplicate = await db.products.filter((product) =>
+			belongsToCurrentShop(product) &&
+			product.is_active &&
+			product.name.trim().toLowerCase() === String(data.name).trim().toLowerCase()
+		).count();
 		if (duplicate > 0) throw new Error('A product with this name already exists');
+		if (data.category_id) {
+			const category = await db.categories.get(data.category_id);
+			if (!category || !belongsToCurrentShop(category)) {
+				throw new Error('Category does not belong to this shop');
+			}
+		}
 		const localId = generateLocalId();
 		const product: Product = {
 			id: localId,
+			shop_id: requireCurrentShopId(),
 			name: data.name,
 			barcode: data.barcode || null,
 			sku: data.sku || null,
@@ -177,6 +310,7 @@ export const offlineProducts = {
 			updated_at: new Date().toISOString()
 		};
 		await db.products.put(product);
+		invalidateProductCaches();
 		await enqueueSync('product', 'create', localId, data);
 		return { success: true, data: product };
 	},
@@ -186,14 +320,28 @@ export const offlineProducts = {
 		if (online && !isLocalId(id)) {
 			try {
 				const res = await api.put<{ success: boolean; data: Product }>(`/products/${id}`, data);
-				if (res?.data) await db.products.put(res.data);
+				if (res?.data) {
+					await db.products.put(res.data);
+					invalidateProductCaches();
+				}
 				return res;
 			} catch (err) {
-				if (err instanceof Error && err.message.toLowerCase().includes('already exists')) throw err;
+				if (!shouldFallBackOffline(err)) throw err;
 				// fall through
 			}
 		}
+		const existing = await db.products.get(id);
+		if (!existing || !belongsToCurrentShop(existing)) {
+			throw new Error('Product not found in this shop');
+		}
+		if (data.category_id) {
+			const category = await db.categories.get(data.category_id);
+			if (!category || !belongsToCurrentShop(category)) {
+				throw new Error('Category does not belong to this shop');
+			}
+		}
 		await db.products.update(id, { ...data, updated_at: new Date().toISOString() });
+		invalidateProductCaches();
 		if (!isLocalId(id)) {
 			await enqueueSync('product', 'update', id, data);
 		}
@@ -202,16 +350,23 @@ export const offlineProducts = {
 
 	delete: async (id: string) => {
 		const online = getConnectionStatus() === 'online';
-		if (online) {
+		if (online && !isLocalId(id)) {
 			try {
 				const res = await api.delete<{ success: boolean }>(`/products/${id}`);
 				await db.products.delete(id);
+				invalidateProductCaches();
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through
 			}
 		}
+		const existing = await db.products.get(id);
+		if (!existing || !belongsToCurrentShop(existing)) {
+			throw new Error('Product not found in this shop');
+		}
 		await db.products.delete(id);
+		invalidateProductCaches();
 		await enqueueSync('product', 'delete', id, null);
 		return { success: true };
 	},
@@ -223,11 +378,12 @@ export const offlineProducts = {
 				const res = await api.get<{ success: boolean; data: Category[] }>('/categories');
 				if (res?.data) await db.categories.bulkPut(res.data);
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through
 			}
 		}
-		const data = await db.categories.toArray();
+		const data = (await db.categories.toArray()).filter(belongsToCurrentShop);
 		return { success: true, data };
 	},
 
@@ -236,51 +392,76 @@ export const offlineProducts = {
 		if (online) {
 			try {
 				const res = await api.post<{ success: boolean; data: Category }>('/categories', { name, description });
-				if (res?.data) await db.categories.put(res.data);
+				if (res?.data) {
+					await db.categories.put(res.data);
+					invalidateProductCaches();
+				}
 				return res;
 			} catch (err) {
-				if (err instanceof Error && err.message.toLowerCase().includes('already exists')) throw err;
+				if (!shouldFallBackOffline(err)) {
+					if (err instanceof Error && err.message.toLowerCase().includes('already exists')) invalidateProductCaches();
+					throw err;
+				}
 				// fall through
 			}
 		}
-		const duplicate = await db.categories.filter((category) => category.name.trim().toLowerCase() === name.trim().toLowerCase()).count();
+		const duplicate = await db.categories.filter((category) =>
+			belongsToCurrentShop(category) &&
+			category.name.trim().toLowerCase() === name.trim().toLowerCase()
+		).count();
 		if (duplicate > 0) throw new Error('A category with this name already exists');
 		const localId = generateLocalId();
-		const cat: Category = { id: localId, name, description: description || null, created_at: new Date().toISOString() };
+		const cat: Category = { id: localId, shop_id: requireCurrentShopId(), name, description: description || null, created_at: new Date().toISOString() };
 		await db.categories.put(cat);
+		invalidateProductCaches();
 		await enqueueSync('category', 'create', localId, { name, description });
 		return { success: true, data: cat };
 	},
 
 	updateCategory: async (id: string, name: string, description?: string) => {
 		const online = getConnectionStatus() === 'online';
-		if (online) {
+		if (online && !isLocalId(id)) {
 			try {
 				const res = await api.put<{ success: boolean }>(`/categories/${id}`, { name, description });
 				await db.categories.update(id, { name, description: description || null });
+				invalidateProductCaches();
 				return res;
 			} catch (err) {
-				if (err instanceof Error && err.message.toLowerCase().includes('already exists')) throw err;
+				if (!shouldFallBackOffline(err)) throw err;
 				// fall through
 			}
 		}
+		const existing = await db.categories.get(id);
+		if (!existing || !belongsToCurrentShop(existing)) {
+			throw new Error('Category not found in this shop');
+		}
 		await db.categories.update(id, { name, description: description || null });
+		invalidateProductCaches();
 		await enqueueSync('category', 'update', id, { name, description });
 		return { success: true };
 	},
 
 	deleteCategory: async (id: string) => {
 		const online = getConnectionStatus() === 'online';
-		if (online) {
+		if (online && !isLocalId(id)) {
 			try {
 				const res = await api.delete<{ success: boolean }>(`/categories/${id}`);
+				await clearCategoryReferences(id);
 				await db.categories.delete(id);
+				invalidateProductCaches();
 				return res;
-			} catch {
+			} catch (error) {
+				if (!shouldFallBackOffline(error)) throw error;
 				// fall through
 			}
 		}
+		const existing = await db.categories.get(id);
+		if (!existing || !belongsToCurrentShop(existing)) {
+			throw new Error('Category not found in this shop');
+		}
+		await clearCategoryReferences(id);
 		await db.categories.delete(id);
+		invalidateProductCaches();
 		await enqueueSync('category', 'delete', id, null);
 		return { success: true };
 	}
@@ -470,10 +651,13 @@ export const offlineSales = {
 			}
 		}
 
+		const cachedProductNames = await Promise.all(
+			data.items.map(async (item) => item.product_name || (await db.products.get(item.product_id))?.name || null)
+		);
 		const offlineItems: OfflineSaleItem[] = data.items.map((item, idx) => ({
 			id: localId + '_item_' + idx,
 			product_id: item.product_id,
-			product_name: null,
+			product_name: cachedProductNames[idx],
 			quantity: item.quantity,
 			unit_price: item.unit_price,
 			total: item.unit_price * item.quantity
@@ -482,7 +666,8 @@ export const offlineSales = {
 		const offlineSale: OfflineSale = {
 			id: localId,
 			local_id: localId,
-			cashier_id: '',
+			cashier_id: authStore.user?.id || '',
+			cashier_name: authStore.user?.name || null,
 			customer_id: data.customer_id || null,
 			customer_name: null,
 			subtotal,
@@ -494,6 +679,7 @@ export const offlineSales = {
 			note: data.note || null,
 			items: offlineItems,
 			created_at: now,
+			receipt_date: data.receipt_date || null,
 			synced: false,
 			synced_at: null,
 			server_id: null
@@ -504,7 +690,7 @@ export const offlineSales = {
 
 		const saleResponse = {
 			...offlineSale,
-			cashier_name: null,
+			cashier_name: authStore.user?.name || null,
 			id: localId,
 			items: offlineItems
 		};

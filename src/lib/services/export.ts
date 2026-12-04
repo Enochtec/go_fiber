@@ -1,11 +1,13 @@
 import ExcelJS from 'exceljs';
 import type { Product, Sale, Customer, Supplier, Purchase } from '$lib/types';
 
-const BRAND     = '3F00FF';
+const BRAND     = '224C98';
 const HEADER_FG = 'FFFFFF';
-const ALT_ROW   = 'F2F4F7';
-const BORDER    = 'D0D5DD';
-const META_CLR  = '667085';
+const ALT_ROW   = 'FBF8F1';
+const BORDER    = 'E7DECE';
+const META_CLR  = '5F5549';
+
+export type ExportFormat = 'xlsx' | 'csv';
 
 export function formatCurrency(n: number | null | undefined): string {
 	if (n === null || n === undefined) return '0.00';
@@ -104,7 +106,7 @@ async function buildWorkbook(
 				cell.numFmt = col.numFmt;
 			}
 
-			cell.font = { name: 'Calibri', size: 10, color: { argb: '101828' } };
+			cell.font = { name: 'Calibri', size: 10, color: { argb: '1B1B1B' } };
 			cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
 			cell.alignment = { vertical: 'middle', horizontal: col.numFmt ? 'right' : 'left' };
 			cell.border = {
@@ -142,12 +144,55 @@ async function downloadXLSX(buffer: ArrayBuffer, filename: string): Promise<void
 	document.body.appendChild(a);
 	a.click();
 	document.body.removeChild(a);
-	URL.revokeObjectURL(url);
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function csvValue(value: unknown): string {
+	let text = value === null || value === undefined ? '' : String(value);
+	// Prevent spreadsheet formula execution for user-provided text fields.
+	if (typeof value === 'string' && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+	return `"${text.replace(/"/g, '""')}"`;
+}
+
+async function downloadCSV(
+	columns: { header: string; key: string }[],
+	data: Record<string, unknown>[],
+	filename: string
+): Promise<void> {
+	const rows = [
+		columns.map(column => csvValue(column.header)).join(','),
+		...data.map(row => columns.map(column => csvValue(row[column.key])).join(','))
+	];
+	const blob = new Blob([`\uFEFF${rows.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = filename;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function downloadExport(
+	sheetName: string,
+	columns: { header: string; key: string; width?: number; numFmt?: string }[],
+	data: Record<string, unknown>[],
+	shopName: string,
+	exportedBy: string,
+	format: ExportFormat
+): Promise<void> {
+	if (format === 'csv') {
+		await downloadCSV(columns, data, safeFilename(shopName, sheetName, 'csv'));
+		return;
+	}
+	const buffer = await buildWorkbook(sheetName, columns, data, shopName, exportedBy);
+	await downloadXLSX(buffer, safeFilename(shopName, sheetName));
 }
 
 // ─── Per-module exporters ─────────────────────────────────────────────────
 
-export async function exportProducts(products: Product[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportProducts(products: Product[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Product Name',       key: 'name',        width: 30 },
 		{ header: 'Barcode',            key: 'barcode',     width: 18 },
@@ -181,11 +226,10 @@ export async function exportProducts(products: Product[], shopName: string, expo
 		};
 	});
 
-	const buffer = await buildWorkbook('Products', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Products'));
+	await downloadExport('Products', columns, data, shopName, exportedBy, format);
 }
 
-export async function exportSales(sales: Sale[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportSales(sales: Sale[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Receipt No',         key: 'receipt',     width: 16 },
 		{ header: 'Customer',           key: 'customer',    width: 22 },
@@ -214,11 +258,10 @@ export async function exportSales(sales: Sale[], shopName: string, exportedBy: s
 		status:   s.status,
 	}));
 
-	const buffer = await buildWorkbook('Sales', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Sales'));
+	await downloadExport('Sales', columns, data, shopName, exportedBy, format);
 }
 
-export async function exportCustomers(customers: Customer[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportCustomers(customers: Customer[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Customer Name', key: 'name',    width: 28 },
 		{ header: 'Phone',         key: 'phone',   width: 20 },
@@ -235,11 +278,10 @@ export async function exportCustomers(customers: Customer[], shopName: string, e
 		created: formatDate(c.created_at),
 	}));
 
-	const buffer = await buildWorkbook('Customers', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Customers'));
+	await downloadExport('Customers', columns, data, shopName, exportedBy, format);
 }
 
-export async function exportSuppliers(suppliers: Supplier[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportSuppliers(suppliers: Supplier[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Supplier Name', key: 'name',    width: 28 },
 		{ header: 'Phone',         key: 'phone',   width: 20 },
@@ -256,11 +298,10 @@ export async function exportSuppliers(suppliers: Supplier[], shopName: string, e
 		created: formatDate(s.created_at),
 	}));
 
-	const buffer = await buildWorkbook('Suppliers', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Suppliers'));
+	await downloadExport('Suppliers', columns, data, shopName, exportedBy, format);
 }
 
-export async function exportPurchases(purchases: Purchase[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportPurchases(purchases: Purchase[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Purchase No',      key: 'purchaseNo', width: 16 },
 		{ header: 'Supplier',         key: 'supplier',   width: 22 },
@@ -283,8 +324,7 @@ export async function exportPurchases(purchases: Purchase[], shopName: string, e
 		notes:      p.note ?? '',
 	}));
 
-	const buffer = await buildWorkbook('Purchases', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Purchases'));
+	await downloadExport('Purchases', columns, data, shopName, exportedBy, format);
 }
 
 export interface InventoryRow {
@@ -296,7 +336,7 @@ export interface InventoryRow {
 	category_name?: string | null;
 }
 
-export async function exportInventory(rows: InventoryRow[], shopName: string, exportedBy: string): Promise<void> {
+export async function exportInventory(rows: InventoryRow[], shopName: string, exportedBy: string, format: ExportFormat = 'xlsx'): Promise<void> {
 	const columns = [
 		{ header: 'Product',               key: 'product',  width: 28 },
 		{ header: 'Category',              key: 'category', width: 18 },
@@ -322,6 +362,5 @@ export async function exportInventory(rows: InventoryRow[], shopName: string, ex
 		};
 	});
 
-	const buffer = await buildWorkbook('Inventory', columns, data, shopName, exportedBy);
-	await downloadXLSX(buffer, safeFilename(shopName, 'Inventory'));
+	await downloadExport('Inventory', columns, data, shopName, exportedBy, format);
 }

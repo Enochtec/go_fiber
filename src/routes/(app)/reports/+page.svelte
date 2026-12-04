@@ -37,7 +37,7 @@
 			topProducts = p.data ?? [];
 			inventoryValue = iv.data ?? [];
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to load reports');
+			notify.error(err, 'We could not load the reports. Please try again.');
 		} finally {
 			loading = false;
 		}
@@ -49,9 +49,9 @@
 <div class="p-4 md:p-6 space-y-5 min-h-full dark:bg-slate-950">
 
 	<!-- Header -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pl-3 border-l-4" style="border-color:#3F00FF;">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pl-3 border-l-4" style="border-color:var(--color-brand);">
 		<div>
-			<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Reports</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Reports</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Business performance overview</p>
 		</div>
 	</div>
@@ -81,7 +81,7 @@
 		<!-- KPI row -->
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			{#each [
-				{ label: '30-Day Revenue', value: fmt(totalRevenue),                              icon: DollarSign, grad: 'linear-gradient(135deg,#3F00FF,#3200CC)' },
+				{ label: '30-Day Revenue', value: fmt(totalRevenue),                              icon: DollarSign, grad: 'linear-gradient(135deg,var(--color-brand),var(--color-brand-dark))' },
 				{ label: '30-Day Orders',  value: String(totalOrders),                            icon: ShoppingCart, grad: 'linear-gradient(135deg,#7B68EE,#6A5ACD)' },
 				{ label: 'Avg. Order',     value: fmt(totalOrders > 0 ? totalRevenue/totalOrders : 0), icon: TrendingUp, grad: 'linear-gradient(135deg,#FFD700,#DAA520)' },
 			] as kpi}
@@ -103,7 +103,7 @@
 
 		<!-- Bar chart -->
 		<div class="rounded-[1px] bg-white dark:bg-slate-800 p-5">
-			<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-5">Daily Sales — Last 30 Days</h2>
+			<h2 class="section-title text-slate-800 dark:text-slate-100 mb-5">Daily Sales — Last 30 Days</h2>
 			{#if dailySales.length === 0}
 				<p class="text-sm text-slate-400 py-12 text-center">No sales data</p>
 			{:else}
@@ -128,13 +128,13 @@
 	{:else if activeTab === 'products'}
 		<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
 			<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-700">
-				<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Top Products — 30 Days</h2>
+				<h2 class="section-title text-slate-800 dark:text-slate-100">Top Products — 30 Days</h2>
 			</div>
 			<div class="overflow-x-auto">
-				<table class="w-full text-sm">
+				<table class="app-data-table w-full text-sm">
 					<thead>
-						<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
-							<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">#</th>
+						<tr>
+							<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">No.</th>
 							<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Product</th>
 							<th class="px-4 py-2.5 text-right text-xs font-semibold text-white uppercase tracking-wide">Units Sold</th>
 							<th class="px-4 py-2.5 text-right text-xs font-semibold text-white uppercase tracking-wide">Revenue</th>
@@ -146,7 +146,7 @@
 						{:else}
 							{#each topProducts as p, i}
 								<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
-									<td class="px-5 py-3 text-xs font-bold text-slate-300 dark:text-slate-600 tabular-nums">{i+1}</td>
+									<td class="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">{i + 1}.</td>
 									<td class="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">{p.product_name}</td>
 									<td class="px-5 py-3 text-right text-slate-500 dark:text-slate-400 tabular-nums">{p.quantity_sold}</td>
 									<td class="px-5 py-3 text-right font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{fmt(p.revenue)}</td>
@@ -162,12 +162,13 @@
 		<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
 			<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2">
 				<Package size={14} class="text-slate-400" />
-				<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Inventory Value by Category</h2>
+				<h2 class="section-title text-slate-800 dark:text-slate-100">Inventory Value by Category</h2>
 			</div>
 			<div class="overflow-x-auto">
-				<table class="w-full text-sm">
+				<table class="app-data-table w-full text-sm">
 					<thead>
-						<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+						<tr>
+							<th class="px-4 py-2.5 text-xs font-semibold text-white uppercase tracking-wide text-left w-12">No.</th>
 							{#each ['Category', 'Products', 'Cost Value', 'Retail Value', 'Gross Profit'] as h, i}
 								<th class="px-4 py-2.5 text-xs font-semibold text-white uppercase tracking-wide {i > 0 ? 'text-right' : 'text-left'}">{h}</th>
 							{/each}
@@ -175,12 +176,13 @@
 					</thead>
 					<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 						{#if inventoryValue.length === 0}
-							<tr><td colspan="5" class="px-5 py-16 text-center text-slate-400 dark:text-slate-500">No data</td></tr>
+							<tr><td colspan="6" class="px-5 py-16 text-center text-slate-400 dark:text-slate-500">No data</td></tr>
 						{:else}
-							{#each inventoryValue as row}
+							{#each inventoryValue as row, idx}
 								{@const profit = row.total_value - row.total_cost}
 								{@const margin = row.total_value > 0 ? (profit / row.total_value * 100) : 0}
 								<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+									<td class="px-5 py-3 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 									<td class="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">{row.category_name}</td>
 									<td class="px-5 py-3 text-right text-slate-500 dark:text-slate-400 tabular-nums">{row.product_count}</td>
 									<td class="px-5 py-3 text-right text-slate-500 dark:text-slate-400 tabular-nums">{fmt(row.total_cost)}</td>

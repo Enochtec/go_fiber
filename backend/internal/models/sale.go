@@ -1,6 +1,9 @@
 package models
 
-import "database/sql"
+import (
+	"database/sql"
+	"time"
+)
 
 type SaleStatus string
 type PaymentMethod string
@@ -32,6 +35,7 @@ type Sale struct {
 	Status        SaleStatus     `db:"status" json:"status"`
 	Note          *string        `db:"note" json:"note"`
 	CreatedAt     Time           `db:"created_at" json:"created_at"`
+	ReceiptDate   *time.Time     `db:"receipt_date" json:"receipt_date"`
 	Items         []SaleItem     `db:"-" json:"items,omitempty"`
 }
 
@@ -60,6 +64,7 @@ type CreateSaleInput struct {
 	PaymentMethod PaymentMethod   `json:"payment_method" validate:"required,oneof=cash mpesa bank card credit"`
 	Status        SaleStatus      `json:"status" validate:"omitempty,oneof=completed held"`
 	Note          *string         `json:"note"`
+	ReceiptDate   string          `json:"receipt_date" validate:"omitempty,datetime=2006-01-02"`
 }
 
 type SaleFilter struct {

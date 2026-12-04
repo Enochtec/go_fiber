@@ -2,6 +2,7 @@ import { db, type SyncQueueItem } from './db';
 import { connectionStatus, type ConnectionStatus } from './connection';
 import { api } from './api';
 import { authStore } from '$lib/stores/auth.svelte';
+import type { Category, Product } from '$lib/types';
 
 export const syncState = $state<{
 	pending: number;
@@ -19,11 +20,25 @@ export const syncState = $state<{
 
 const RETRY_DELAYS = [1000, 3000, 10_000, 30_000];
 const MAX_RETRIES = RETRY_DELAYS.length;
-const BATCH_SIZE = 10;
 const SYNC_INTERVAL = 5000;
 
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let isSyncing = false;
+
+function normalizeShopId(value: unknown): string | null {
+	if (typeof value === 'string') return value || null;
+	if (value && typeof value === 'object' && 'Valid' in value && 'String' in value) {
+		const nullableString = value as { Valid: unknown; String: unknown };
+		return nullableString.Valid === true && typeof nullableString.String === 'string'
+			? nullableString.String || null
+			: null;
+	}
+	return null;
+}
+
+function currentShopId(): string | null {
+	return normalizeShopId(authStore.user?.shop_id);
+}
 
 function endpointFor(entity: string, action: string, entityId: string): string {
 	switch (entity) {
@@ -57,15 +72,89 @@ function apiMethod(action: string) {
 async function processItem(item: SyncQueueItem): Promise<boolean> {
 	const endpoint = endpointFor(item.entity, item.action, item.entityId);
 	if (!endpoint) return true;
+	const itemShopId = item.shop_id;
+	if (!itemShopId || itemShopId !== currentShopId()) return false;
 
 	try {
 		await db.syncQueue.update(item.id!, { status: 'syncing' });
 
 		const method = apiMethod(item.action);
+		let response: unknown;
 		if (method === 'delete') {
 			await api.delete(endpoint);
+			if (item.entity === 'product') await db.products.delete(item.entityId);
+			if (item.entity === 'category') await db.categories.delete(item.entityId);
 		} else {
-			await (api as any)[method](endpoint, item.payload);
+			response = await (api as any)[method](endpoint, item.payload);
+		}
+
+		if ((item.entity === 'product' || item.entity === 'category') && item.action === 'create') {
+			const created = response && typeof response === 'object' && 'data' in response
+				? (response as { data?: unknown }).data
+				: null;
+			if (
+				created &&
+				typeof created === 'object' &&
+				'id' in created &&
+				typeof created.id === 'string' &&
+				created.id.length > 0 &&
+				'name' in created &&
+				typeof created.name === 'string'
+			) {
+				if (item.entity === 'product') {
+					const product = created as Product;
+					await db.transaction('rw', db.products, db.syncQueue, async () => {
+						await db.products.delete(item.entityId);
+						await db.products.put(product);
+
+						const queuedItems = await db.syncQueue.where('shop_id').equals(itemShopId).toArray();
+						for (const queuedItem of queuedItems) {
+							if (queuedItem.entity === 'product' && queuedItem.entityId === item.entityId) {
+								await db.syncQueue.update(queuedItem.id!, { entityId: product.id });
+							}
+						}
+					});
+				} else {
+					const category = created as Category;
+					await db.transaction('rw', db.categories, db.products, db.syncQueue, async () => {
+						await db.categories.delete(item.entityId);
+						await db.categories.put(category);
+
+						const products = await db.products.where('category_id').equals(item.entityId).toArray();
+						for (const product of products) {
+							if (normalizeShopId(product.shop_id) === itemShopId) {
+								await db.products.update(product.id, {
+									category_id: category.id,
+									category_name: category.name
+								});
+							}
+						}
+
+						const queuedItems = await db.syncQueue.where('shop_id').equals(itemShopId).toArray();
+						for (const queuedItem of queuedItems) {
+							if (queuedItem.entity === 'category' && queuedItem.entityId === item.entityId) {
+								await db.syncQueue.update(queuedItem.id!, { entityId: category.id });
+								continue;
+							}
+							if (
+								queuedItem.entity !== 'product' ||
+								!queuedItem.payload ||
+								typeof queuedItem.payload !== 'object' ||
+								!('category_id' in queuedItem.payload) ||
+								(queuedItem.payload as { category_id?: unknown }).category_id !== item.entityId
+							) {
+								continue;
+							}
+							await db.syncQueue.update(queuedItem.id!, {
+								payload: { ...queuedItem.payload, category_id: category.id }
+							});
+						}
+					});
+				}
+				api.invalidate(item.entity === 'product' ? '/products' : '/categories');
+			} else {
+				throw new Error(`Sync response did not include a valid ${item.entity}`);
+			}
 		}
 
 		await db.syncQueue.delete(item.id!);
@@ -95,13 +184,15 @@ async function processItem(item: SyncQueueItem): Promise<boolean> {
 export async function processSyncQueue() {
 	if (isSyncing) return;
 	if (!navigator.onLine || !authStore.isAuthenticated) return;
+	const shopId = currentShopId();
+	if (!shopId) return;
 	isSyncing = true;
 	syncState.syncing = true;
 
 	try {
 		const pending = await db.syncQueue
-			.where('status')
-			.anyOf('pending', 'failed')
+			.where('[shop_id+status]')
+			.anyOf([shopId, 'pending'], [shopId, 'failed'])
 			.toArray();
 
 		if (pending.length === 0) {
@@ -114,21 +205,19 @@ export async function processSyncQueue() {
 		connectionStatus.set('syncing' as any);
 
 		const sorted = pending.sort(
-			(a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+			(a, b) =>
+				new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
+				(a.id ?? 0) - (b.id ?? 0)
 		);
 
-		for (let i = 0; i < sorted.length; i += BATCH_SIZE) {
-			const batch = sorted.slice(i, i + BATCH_SIZE);
-			const results = await Promise.allSettled(batch.map(processItem));
-
-			const succeeded = results.filter((r) => r.status === 'fulfilled' && r.value).length;
-			syncState.progress.current = Math.min(i + batch.length, sorted.length);
-			syncState.pending = sorted.length - (i + succeeded);
+		for (let i = 0; i < sorted.length; i++) {
+			await processItem(sorted[i]);
+			syncState.progress.current = i + 1;
 		}
 
 		const remaining = await db.syncQueue
-			.where('status')
-			.anyOf('pending', 'failed')
+			.where('[shop_id+status]')
+			.anyOf([shopId, 'pending'], [shopId, 'failed'])
 			.count();
 		syncState.pending = remaining;
 
@@ -170,6 +259,7 @@ export async function enqueueSync(
 		action,
 		entityId,
 		payload,
+		shop_id: currentShopId(),
 		created_at: new Date().toISOString(),
 		status: 'pending',
 		retry_count: 0,
@@ -183,5 +273,10 @@ export async function enqueueSync(
 }
 
 export async function getPendingCount(): Promise<number> {
-	return db.syncQueue.where('status').anyOf('pending', 'failed').count();
+	const shopId = currentShopId();
+	if (!shopId) return 0;
+	return db.syncQueue
+		.where('[shop_id+status]')
+		.anyOf([shopId, 'pending'], [shopId, 'failed'])
+		.count();
 }

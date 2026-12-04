@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"fmt"
 	"pos/internal/models"
 
 	"github.com/google/uuid"
@@ -68,4 +69,78 @@ func (r *ShopRepo) FindSettingsByShopID(shopID string) (*models.ShopSettings, er
 		return nil, err
 	}
 	return s, nil
+}
+
+func (r *ShopRepo) ListForAdmin() ([]models.AdminShop, error) {
+	shops := []models.AdminShop{}
+	err := r.db.Select(&shops, `
+		SELECT s.*,
+			COALESCE(owner.name, '') AS owner_name,
+			COALESCE(owner.email, '') AS owner_email,
+			COALESCE(owner.is_active, FALSE) AS owner_active,
+			(SELECT COUNT(*)::int FROM users u WHERE u.shop_id = s.id) AS user_count,
+			(SELECT COUNT(*)::int FROM sales sa WHERE sa.shop_id = s.id) AS sales_count,
+			(SELECT MAX(sa.created_at) FROM sales sa WHERE sa.shop_id = s.id) AS last_sale_at
+		FROM shops s
+		LEFT JOIN LATERAL (
+			SELECT name, email, is_active FROM users
+			WHERE shop_id = s.id AND role = 'admin'
+			ORDER BY created_at ASC LIMIT 1
+		) owner ON TRUE
+		ORDER BY s.created_at DESC`)
+	return shops, err
+}
+
+func (r *ShopRepo) ListStatusAudit(shopID string) ([]models.ShopStatusChange, error) {
+	changes := []models.ShopStatusChange{}
+	err := r.db.Select(&changes, `
+		SELECT a.id, a.shop_id, s.name AS shop_name, a.action, a.reason,
+			u.name AS actor_name, u.email AS actor_email, a.created_at
+		FROM shop_status_audit a
+		JOIN shops s ON s.id = a.shop_id
+		JOIN users u ON u.id::text = a.actor_user_id
+		WHERE a.shop_id = $1
+		ORDER BY a.created_at DESC LIMIT 100`, shopID)
+	return changes, err
+}
+
+func (r *ShopRepo) UpdateStatus(shopID, actorID, status, reason string) error {
+	if status != "active" && status != "suspended" {
+		return fmt.Errorf("invalid shop status")
+	}
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var current string
+	if err := tx.Get(&current, `SELECT status FROM shops WHERE id = $1 FOR UPDATE`, shopID); err != nil {
+		return err
+	}
+	if current == status {
+		return tx.Commit()
+	}
+
+	if status == "suspended" {
+		_, err = tx.Exec(`UPDATE shops SET status = 'suspended', suspended_at = NOW(), suspension_reason = $1, suspended_by = $2, updated_at = NOW() WHERE id = $3`, reason, actorID, shopID)
+	} else {
+		_, err = tx.Exec(`UPDATE shops SET status = 'active', suspended_at = NULL, suspension_reason = '', suspended_by = NULL, updated_at = NOW() WHERE id = $1`, shopID)
+	}
+	if err != nil {
+		return err
+	}
+	auditReason := reason
+	if status == "active" {
+		auditReason = "Shop restored by super admin"
+	}
+	action := "suspended"
+	if status == "active" {
+		action = "restored"
+	}
+	_, err = tx.Exec(`INSERT INTO shop_status_audit (id, shop_id, actor_user_id, action, reason) VALUES ($1, $2, $3, $4, $5)`, uuid.New().String(), shopID, actorID, action, auditReason)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

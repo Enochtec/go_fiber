@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { uploadImage } from '$lib/services/upload';
+	import { toUserMessage } from '$lib/stores/notification.svelte';
 	import { Camera, Upload, Trash2, LoaderCircle, Image } from '@lucide/svelte';
 
 	interface Props {
@@ -49,7 +50,7 @@
 			const url = await uploadImage(file);
 			onchange(url);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Upload failed';
+			error = toUserMessage(e, 'We could not upload this image. Check your connection and try again.');
 			preview = null;
 		} finally {
 			uploading = false;

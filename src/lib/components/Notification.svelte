@@ -15,7 +15,7 @@
 	</style>
 </svelte:head>
 
-<div class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 w-80 pointer-events-none">
+<div class="fixed top-4 right-4 z-[9999] flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 pointer-events-none" aria-live="polite" aria-atomic="false">
 	{#each notify.items as n (n.id)}
 		<div
 			class="flex items-start gap-3 rounded-lg px-4 py-3 shadow-2xl text-sm font-medium pointer-events-auto animate-slide-in {n.type === 'success' ? 'bg-emerald-600 text-white' : n.type === 'error' ? 'bg-red-600 text-white' : 'bg-blue-600 text-white'}"
@@ -28,7 +28,7 @@
 				<Info class="shrink-0 mt-0.5" size={18} />
 			{/if}
 			<p class="flex-1">{n.message}</p>
-			<button onclick={() => notify.dismiss(n.id)} class="shrink-0 opacity-70 hover:opacity-100 transition-opacity">
+			<button type="button" aria-label="Dismiss notification" onclick={() => notify.dismiss(n.id)} class="shrink-0 opacity-70 hover:opacity-100 transition-opacity">
 				<X size={14} />
 			</button>
 		</div>

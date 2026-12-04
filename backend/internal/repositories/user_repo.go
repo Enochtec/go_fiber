@@ -20,7 +20,7 @@ func NewUserRepo(db *sqlx.DB) *UserRepo {
 // FindByEmail is global (used during login pre-shop context).
 func (r *UserRepo) FindByEmail(email string) (*models.User, error) {
 	user := &models.User{}
-	err := r.db.Get(user, `SELECT * FROM users WHERE email = $1 AND is_active = TRUE`, email)
+	err := r.db.Get(user, `SELECT u.*, COALESCE(s.status, '') AS shop_status FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.email = $1`, email)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +55,91 @@ func (r *UserRepo) FindByID(shopID, id string) (*models.User, error) {
 		return nil, err
 	}
 	return user, nil
+}
+
+// FindAuthByID is used after validating a token so the API always returns the current user role.
+func (r *UserRepo) FindAuthByID(id string) (*models.User, error) {
+	user := &models.User{}
+	err := r.db.Get(user, `SELECT * FROM users WHERE id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+func (r *UserRepo) RecordLogin(userID, shopID string) error {
+	_, err := r.db.Exec(`UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = $1`, userID)
+	if err != nil || shopID == "" {
+		return err
+	}
+	_, err = r.db.Exec(`UPDATE shops SET last_activity_at = NOW() WHERE id = $1`, shopID)
+	return err
+}
+
+func (r *UserRepo) UpdatePasswordByID(userID, passwordHash string) error {
+	result, err := r.db.Exec(`UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2 AND is_active = TRUE`, passwordHash, userID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (r *UserRepo) ListForSuperAdmin(shopID string) ([]models.User, error) {
+	users := []models.User{}
+	err := r.db.Select(&users, `SELECT * FROM users WHERE shop_id = $1 ORDER BY created_at ASC`, shopID)
+	return users, err
+}
+
+func (r *UserRepo) ListStatusAudit(shopID string) ([]models.UserStatusChange, error) {
+	changes := []models.UserStatusChange{}
+	err := r.db.Select(&changes, `
+		SELECT a.id, a.shop_id, a.target_user_id AS user_id, target.name AS user_name,
+			target.email AS user_email, a.action, a.reason, actor.name AS actor_name, a.created_at
+		FROM user_status_audit a
+		JOIN users target ON target.id::text = a.target_user_id
+		JOIN users actor ON actor.id::text = a.actor_user_id
+		WHERE a.shop_id = $1
+		ORDER BY a.created_at DESC LIMIT 100`, shopID)
+	return changes, err
+}
+
+func (r *UserRepo) SetStatus(shopID, userID, actorID string, active bool, reason string) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var current bool
+	var role string
+	if err := tx.QueryRowx(`SELECT is_active, role FROM users WHERE id = $1 AND shop_id = $2 FOR UPDATE`, userID, shopID).Scan(&current, &role); err != nil {
+		return err
+	}
+	if role == string(models.RoleSuperAdmin) {
+		return fmt.Errorf("platform administrator status cannot be changed here")
+	}
+	if current == active {
+		return tx.Commit()
+	}
+	if _, err := tx.Exec(`UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2 AND shop_id = $3`, active, userID, shopID); err != nil {
+		return err
+	}
+	action := "suspended"
+	if active {
+		action = "restored"
+		reason = "User account restored by super admin"
+	}
+	if _, err := tx.Exec(`INSERT INTO user_status_audit (id, shop_id, target_user_id, actor_user_id, action, reason) VALUES ($1, $2, $3, $4, $5, $6)`, uuid.New().String(), shopID, userID, actorID, action, reason); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // List is shop-scoped.

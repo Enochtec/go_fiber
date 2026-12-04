@@ -3,6 +3,7 @@ import type { ApiResponse, PaginatedResponse, PaymentMethod, Sale, SaleStatus } 
 
 export interface SaleItemInput {
 	product_id: string;
+	product_name?: string;
 	quantity: number;
 	unit_price: number;
 }
@@ -15,6 +16,7 @@ export interface CreateSaleInput {
 	payment_method: PaymentMethod;
 	status?: SaleStatus;
 	note?: string | null;
+	receipt_date?: string;
 }
 
 export interface SaleFilter {

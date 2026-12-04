@@ -36,7 +36,7 @@
 			shopName = shopStore.name;
 			notify.success('Shop name updated');
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Save failed');
+			notify.error(err, 'We could not update the shop name. Please try again.');
 		} finally {
 			shopNameSubmitting = false;
 		}
@@ -80,7 +80,7 @@
 			showModal = false;
 			fetchCats();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Save failed');
+			notify.error(err, 'We could not save this category. Check the details and try again.');
 		} finally {
 			submitting = false;
 		}
@@ -93,7 +93,7 @@
 			notify.success('Category deleted');
 			fetchCats();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Delete failed');
+			notify.error(err, 'We could not delete this category. Please try again.');
 		}
 	}
 
@@ -107,13 +107,13 @@
 
 <div class="p-4 md:p-6 space-y-6 max-w-3xl dark:bg-slate-950 min-h-full">
 	<div>
-		<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Settings</h1>
+		<h1 class="page-title text-slate-900 dark:text-slate-100">Settings</h1>
 		<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage system configuration</p>
 	</div>
 
 	<section class="bg-white dark:bg-slate-800 overflow-hidden">
 		<div class="px-5 py-4 border-b border-slate-100 dark:border-slate-700">
-			<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Shop name</h2>
+			<h2 class="section-title text-slate-800 dark:text-slate-100">Shop name</h2>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">This name appears in the POS sidebar and receipts</p>
 		</div>
 		<div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-end">
@@ -130,7 +130,7 @@
 	<section class="bg-white dark:bg-slate-800 overflow-hidden">
 		<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-700">
 			<div>
-				<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Product Categories</h2>
+				<h2 class="section-title text-slate-800 dark:text-slate-100">Product Categories</h2>
 				<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Organize products into categories</p>
 			</div>
 			<button onclick={openCreate} class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors">
@@ -138,9 +138,10 @@
 			</button>
 		</div>
 
-		<table class="w-full text-sm">
+		<table class="app-data-table w-full text-sm">
 			<thead>
 				<tr class="border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40">
+					<th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-12">No.</th>
 					<th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Name</th>
 					<th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Description</th>
 					<th class="px-5 py-3 text-right text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Actions</th>
@@ -149,13 +150,14 @@
 			<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 				{#if loading}
 					{#each Array(3) as _}
-						<tr>{#each Array(3) as _}<td class="px-5 py-3"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded animate-pulse"></div></td>{/each}</tr>
+						<tr>{#each Array(4) as _}<td class="px-5 py-3"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded animate-pulse"></div></td>{/each}</tr>
 					{/each}
 				{:else if categories.length === 0}
-					<tr><td colspan="3" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No categories yet. Add one to get started.</td></tr>
+					<tr><td colspan="4" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No categories yet. Add one to get started.</td></tr>
 				{:else}
-					{#each categories as c}
+					{#each categories as c, idx}
 						<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+							<td class="px-5 py-3 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 							<td class="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">{c.name}</td>
 							<td class="px-5 py-3 text-slate-500 dark:text-slate-400">{c.description ?? '—'}</td>
 							<td class="px-5 py-3 text-right">

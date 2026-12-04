@@ -5,27 +5,29 @@ import (
 	"pos/internal/middleware"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/jmoiron/sqlx"
 )
 
 type Handlers struct {
-	Auth      *handlers.AuthHandler
-	User      *handlers.UserHandler
-	Product   *handlers.ProductHandler
-	Sale      *handlers.SaleHandler
-	Customer  *handlers.CustomerHandler
-	Supplier  *handlers.SupplierHandler
-	Purchase  *handlers.PurchaseHandler
-	Inventory *handlers.InventoryHandler
-	Report    *handlers.ReportHandler
-	Shift     *handlers.ShiftHandler
-	Register  *handlers.RegisterHandler
-	Upload    *handlers.UploadHandler
-	Shop      *handlers.ShopHandler
-	Mpesa     *handlers.MpesaHandler
-	Email     *handlers.EmailHandler
+	Auth       *handlers.AuthHandler
+	User       *handlers.UserHandler
+	Product    *handlers.ProductHandler
+	Sale       *handlers.SaleHandler
+	Customer   *handlers.CustomerHandler
+	Supplier   *handlers.SupplierHandler
+	Purchase   *handlers.PurchaseHandler
+	Inventory  *handlers.InventoryHandler
+	Report     *handlers.ReportHandler
+	Shift      *handlers.ShiftHandler
+	Register   *handlers.RegisterHandler
+	Upload     *handlers.UploadHandler
+	Shop       *handlers.ShopHandler
+	Mpesa      *handlers.MpesaHandler
+	Email      *handlers.EmailHandler
+	SuperAdmin *handlers.SuperAdminHandler
 }
 
-func Setup(app *fiber.App, h *Handlers) {
+func Setup(app *fiber.App, h *Handlers, db *sqlx.DB) {
 	api := app.Group("/api")
 
 	api.Get("/health", func(c *fiber.Ctx) error {
@@ -35,9 +37,21 @@ func Setup(app *fiber.App, h *Handlers) {
 	api.Post("/auth/login", h.Auth.Login)
 	api.Post("/auth/register", h.Register.Register)
 
-	protected := api.Group("", middleware.Auth(), middleware.RequireShop())
+	authenticated := api.Group("", middleware.Auth(db))
+	authenticated.Get("/auth/me", h.Auth.Me)
+	authenticated.Put("/auth/password", h.Auth.ChangePassword)
 
-	protected.Get("/auth/me", h.Auth.Me)
+	platform := authenticated.Group("/super-admin", middleware.RequireRole("super_admin"))
+	platform.Get("/shops", h.SuperAdmin.ListShops)
+	platform.Get("/shops/:id/audit", h.SuperAdmin.Audit)
+	platform.Get("/shops/:id/users", h.SuperAdmin.ListUsers)
+	platform.Get("/shops/:id/user-audit", h.SuperAdmin.UserAudit)
+	platform.Post("/shops/:id/suspend", h.SuperAdmin.Suspend)
+	platform.Post("/shops/:id/restore", h.SuperAdmin.Restore)
+	platform.Post("/shops/:id/users/:userID/suspend", h.SuperAdmin.SuspendUser)
+	platform.Post("/shops/:id/users/:userID/restore", h.SuperAdmin.RestoreUser)
+
+	protected := authenticated.Group("", middleware.RequireShop())
 	protected.Get("/shop/info", h.Shop.Info)
 	protected.Put("/shop/name", middleware.RequireRole("admin", "manager"), h.Shop.UpdateName)
 	protected.Post("/upload", h.Upload.Upload)

@@ -52,7 +52,7 @@
 			showModal = false;
 			fetch();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Save failed');
+			notify.error(err, 'We could not save this user. Check the details and try again.');
 		} finally {
 			submitting = false;
 		}
@@ -66,11 +66,12 @@
 			notify.success('User deactivated');
 			fetch();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed');
+			notify.error(err, 'We could not update this user. Please try again.');
 		}
 	}
 
 	const roleColors: Record<Role, string> = {
+		super_admin: 'badge-purple',
 		admin:   'badge-purple',
 		manager: 'badge-blue',
 		cashier: 'badge-slate'
@@ -84,7 +85,7 @@
 <div class="p-4 md:p-6 space-y-5 min-h-full dark:bg-slate-950">
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Users</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Users</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage system access and roles</p>
 		</div>
 		<button onclick={openCreate} class="flex items-center gap-1.5 rounded-[1px] bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors">
@@ -93,9 +94,10 @@
 	</div>
 
 	<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
-		<table class="w-full text-sm">
+		<table class="app-data-table w-full text-sm">
 			<thead>
-				<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+				<tr>
+					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">User</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide hidden sm:table-cell">Email</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Role</th>
@@ -106,13 +108,14 @@
 			<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 				{#if loading}
 					{#each Array(4) as _}
-						<tr>{#each Array(5) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
+						<tr>{#each Array(6) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
 					{/each}
 				{:else if users.length === 0}
-					<tr><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No users found</td></tr>
+					<tr><td colspan="6" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No users found</td></tr>
 				{:else}
-					{#each users as u}
+					{#each users as u, idx}
 						<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+							<td class="px-4 py-2.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 							<td class="px-4 py-2.5">
 								<div class="flex items-center gap-3">
 									<div class="h-8 w-8 shrink-0 flex items-center justify-center rounded-[1px] bg-blue-100 dark:bg-blue-900/40 text-xs font-bold text-blue-700 dark:text-blue-300">

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"pos/internal/models"
 	"pos/internal/repositories"
+	"time"
 )
 
 type SaleService struct {
@@ -20,6 +21,15 @@ func (s *SaleService) Create(shopID string, cashierID string, in *models.CreateS
 	status := models.SaleCompleted
 	if in.Status != "" {
 		status = in.Status
+	}
+
+	var receiptDate *time.Time
+	if in.ReceiptDate != "" {
+		parsedDate, err := time.Parse("2006-01-02", in.ReceiptDate)
+		if err != nil {
+			return nil, fmt.Errorf("invalid receipt date: %w", err)
+		}
+		receiptDate = &parsedDate
 	}
 
 	var subtotal float64
@@ -39,6 +49,7 @@ func (s *SaleService) Create(shopID string, cashierID string, in *models.CreateS
 		PaymentMethod: in.PaymentMethod,
 		Status:        status,
 		Note:          in.Note,
+		ReceiptDate:   receiptDate,
 	}
 
 	db := s.sales.DB()
@@ -53,19 +64,18 @@ func (s *SaleService) Create(shopID string, cashierID string, in *models.CreateS
 	}
 
 	for _, inp := range in.Items {
-		if status == models.SaleCompleted {
-			name, stock, err := s.products.GetStock(shopID, tx, inp.ProductID)
-			if err != nil {
-				return nil, fmt.Errorf("product lookup failed: %w", err)
-			}
-			if stock < inp.Quantity {
-				return nil, fmt.Errorf("insufficient stock for '%s': have %d, need %d", name, stock, inp.Quantity)
-			}
+		name, stock, err := s.products.GetStock(shopID, tx, inp.ProductID)
+		if err != nil {
+			return nil, fmt.Errorf("product lookup failed: %w", err)
+		}
+		if status == models.SaleCompleted && stock < inp.Quantity {
+			return nil, fmt.Errorf("insufficient stock for '%s': have %d, need %d", name, stock, inp.Quantity)
 		}
 
 		item := &models.SaleItem{
 			SaleID:    sale.ID,
 			ProductID: inp.ProductID,
+			ProductName: &name,
 			Quantity:  inp.Quantity,
 			UnitPrice: inp.UnitPrice,
 			Total:     inp.UnitPrice * float64(inp.Quantity),

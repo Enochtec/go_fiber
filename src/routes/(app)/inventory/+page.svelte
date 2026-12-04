@@ -113,7 +113,7 @@
 			fetchAdjustments();
 			fetchOverview();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Adjustment failed');
+			notify.error(err, 'We could not save the stock adjustment. Check the details and try again.');
 		} finally {
 			submitting = false;
 		}
@@ -126,7 +126,7 @@
 		return new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	}
 
-	async function handleExport(_fmt: 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
+	async function handleExport(format: 'xlsx' | 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
 		const info = await shopService.getInfo();
 		const shopName = info?.shop?.name ?? 'Export';
 		const userName = authStore.user?.name ?? 'System';
@@ -139,7 +139,7 @@
 			selling_price: p.selling_price,
 			category_name: p.category_name
 		}));
-		await exportInventory(rows, shopName, userName);
+		await exportInventory(rows, shopName, userName, format);
 	}
 
 	onMount(() => { fetchAdjustments(); fetchOverview(); });
@@ -150,16 +150,16 @@
 <div class="p-4 md:p-6 space-y-5 bg-slate-50 dark:bg-slate-950 min-h-full">
 
 	<!-- Header -->
-	<div class="flex items-center justify-between pl-3 border-l-4" style="border-color:#3F00FF;">
+	<div class="flex items-center justify-between pl-3 border-l-4" style="border-color:var(--color-brand);">
 		<div>
-			<h1 class="text-xl font-bold text-slate-900 dark:text-slate-100">Inventory</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Inventory</h1>
 			<p class="text-xs text-slate-400 mt-0.5">Stock overview and adjustments</p>
 		</div>
 		<div class="flex gap-2">
 			<button onclick={() => showExport = true} class="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50 transition-all">
 				<Download size={14} /> Export
 			</button>
-			<button onclick={() => showModal = true} class="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white transition-all active:scale-95" style="background:linear-gradient(135deg,#3F00FF,#3200CC);">
+			<button onclick={() => showModal = true} class="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white transition-all active:scale-95" style="background:linear-gradient(135deg,var(--color-brand),var(--color-brand-dark));">
 				<Plus size={15} /> Adjust Stock
 			</button>
 		</div>
@@ -187,7 +187,7 @@
 				<p class="text-2xl font-bold tabular-nums relative">KES {fmt(totalRetailValue)}</p>
 				<p class="text-xs text-white/70 mt-1 relative">across {totalProducts} products</p>
 			</div>
-			<div class="relative overflow-hidden p-4 text-white" style="background:linear-gradient(135deg,#3F00FF,#3200CC);">
+			<div class="relative overflow-hidden p-4 text-white" style="background:linear-gradient(135deg,var(--color-brand),var(--color-brand-dark));">
 				<div class="absolute -top-3 -right-3 h-16 w-16 bg-white/10"></div>
 				<div class="absolute -bottom-5 -left-5 h-24 w-24 bg-white/5"></div>
 				<div class="flex items-center justify-between mb-2 relative">
@@ -220,7 +220,7 @@
 			<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
 				<div class="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100 dark:border-slate-700">
 					<AlertTriangle size={14} class="text-amber-500 shrink-0" />
-					<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Low Stock Items</h2>
+					<h2 class="section-title text-slate-800 dark:text-slate-100">Low Stock Items</h2>
 					{#if lowStockItems.length > 0}
 						<span class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-bold px-1.5">{lowStockItems.length}</span>
 					{/if}
@@ -262,8 +262,8 @@
 			<!-- Fast movers -->
 			<div class="rounded-[1px] bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
 				<div class="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100 dark:border-slate-700">
-					<TrendingUp size={14} style="color:#3F00FF;" class="shrink-0" />
-					<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Fast Movers — 30 Days</h2>
+					<TrendingUp size={14} style="color:var(--color-brand);" class="shrink-0" />
+					<h2 class="section-title text-slate-800 dark:text-slate-100">Fast Movers — 30 Days</h2>
 				</div>
 				{#if fastMovers.length === 0}
 					<div class="flex items-center justify-center py-10 text-slate-400 text-sm">No sales data yet</div>
@@ -283,7 +283,7 @@
 									</div>
 								</div>
 								<div class="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
-									<div class="h-full rounded-full" style="width:{maxQty > 0 ? (p.quantity_sold / maxQty) * 100 : 0}%; background-color:#3F00FF;"></div>
+									<div class="h-full rounded-full" style="width:{maxQty > 0 ? (p.quantity_sold / maxQty) * 100 : 0}%; background-color:var(--color-brand);"></div>
 								</div>
 							</li>
 						{/each}
@@ -296,12 +296,13 @@
 		{#if stockValue.length > 0}
 			<div class="rounded-[1px] bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
 				<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-700">
-					<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Stock Value by Category</h2>
+					<h2 class="section-title text-slate-800 dark:text-slate-100">Stock Value by Category</h2>
 				</div>
 				<div class="overflow-x-auto">
-					<table class="w-full text-sm">
+					<table class="app-data-table w-full text-sm">
 						<thead>
-							<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+							<tr>
+								<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 								<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Category</th>
 								<th class="px-4 py-2.5 text-right text-xs font-semibold text-white uppercase tracking-wide">Products</th>
 								<th class="px-4 py-2.5 text-right text-xs font-semibold text-white uppercase tracking-wide">Cost Value</th>
@@ -310,9 +311,10 @@
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
-							{#each stockValue as row}
+							{#each stockValue as row, idx}
 								{@const margin = row.total_cost > 0 ? ((row.total_value - row.total_cost) / row.total_cost * 100) : 0}
 								<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors">
+									<td class="px-5 py-3 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 									<td class="px-5 py-3 font-medium text-slate-800 dark:text-slate-100">{row.category_name}</td>
 									<td class="px-5 py-3 text-right text-slate-500 dark:text-slate-400 tabular-nums">{row.product_count}</td>
 									<td class="px-5 py-3 text-right text-slate-600 dark:text-slate-300 tabular-nums">KES {fmt(row.total_cost)}</td>
@@ -335,12 +337,13 @@
 	<!-- ── Adjustments log ───────────────────────────────────── -->
 	<div class="rounded-[1px] bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
 		<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-700">
-			<h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Adjustment History</h2>
+			<h2 class="section-title text-slate-800 dark:text-slate-100">Adjustment History</h2>
 		</div>
 		<div class="overflow-x-auto">
-			<table class="w-full text-sm">
+			<table class="app-data-table w-full text-sm">
 				<thead>
-					<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+					<tr>
+						<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 						{#each ['Product', 'Qty', 'Reason', 'By', 'Date'] as h}
 							<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide {h === 'Qty' ? 'text-center' : ''}">{h}</th>
 						{/each}
@@ -349,13 +352,14 @@
 				<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 					{#if loading}
 						{#each Array(5) as _}
-							<tr>{#each Array(5) as _}<td class="px-4 py-3"><div class="h-4 rounded bg-slate-100 dark:bg-slate-700 animate-pulse"></div></td>{/each}</tr>
+						<tr>{#each Array(6) as _}<td class="px-4 py-3"><div class="h-4 rounded bg-slate-100 dark:bg-slate-700 animate-pulse"></div></td>{/each}</tr>
 						{/each}
 					{:else if adjustments.length === 0}
-						<tr><td colspan="5" class="px-4 py-10 text-center text-sm text-slate-400">No adjustments yet</td></tr>
+						<tr><td colspan="6" class="px-4 py-10 text-center text-sm text-slate-400">No adjustments yet</td></tr>
 					{:else}
-						{#each adjustments as a}
+						{#each adjustments as a, idx}
 							<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors">
+								<td class="px-4 py-3 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 								<td class="px-4 py-3 font-medium text-slate-800 dark:text-slate-100">{a.product_name ?? '—'}</td>
 								<td class="px-4 py-3 text-center">
 									<span class="inline-flex items-center gap-1 font-bold text-xs {a.quantity > 0 ? 'text-emerald-600' : 'text-red-500'}">
@@ -415,7 +419,7 @@
 					</ul>
 				{/if}
 				{#if selectedProduct}
-					<p class="mt-1.5 text-xs font-medium" style="color:#3F00FF;">Current stock: {selectedProduct.stock_qty} units</p>
+					<p class="mt-1.5 text-xs font-medium" style="color:var(--color-brand);">Current stock: {selectedProduct.stock_qty} units</p>
 				{/if}
 			</div>
 			<div>
@@ -430,7 +434,7 @@
 	{/snippet}
 	{#snippet footer()}
 		<button onclick={() => showModal = false} class="rounded-xl border border-slate-200 dark:border-slate-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Cancel</button>
-		<button onclick={save} disabled={submitting} class="rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50 transition-all active:scale-95" style="background-color:#3F00FF;">
+		<button onclick={save} disabled={submitting} class="rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50 transition-all active:scale-95" style="background-color:var(--color-brand);">
 			{submitting ? 'Saving…' : 'Apply'}
 		</button>
 	{/snippet}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { X, FileText, Table, Download, Loader } from '@lucide/svelte';
+	import { toUserMessage } from '$lib/stores/notification.svelte';
 
 	interface Props {
 		open: boolean;
@@ -7,7 +8,7 @@
 		hasFiltered?: boolean;
 		hasSelected?: boolean;
 		onclose: () => void;
-		onexport: (format: 'csv', scope: 'all' | 'filtered' | 'current' | 'selected') => Promise<void>;
+		onexport: (format: 'xlsx' | 'csv', scope: 'all' | 'filtered' | 'current' | 'selected') => Promise<void>;
 	}
 
 	let {
@@ -19,7 +20,7 @@
 		onexport
 	}: Props = $props();
 
-	let format    = $state<'csv'>('csv');
+	let format    = $state<'xlsx' | 'csv'>('xlsx');
 	let scope     = $state<'all' | 'filtered' | 'current' | 'selected'>('all');
 	let exporting = $state(false);
 	let error     = $state('');
@@ -31,7 +32,7 @@
 			await onexport(format, scope);
 			onclose();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Export failed';
+			error = toUserMessage(e, 'We could not export this file. Please try again.');
 		} finally {
 			exporting = false;
 		}
@@ -59,21 +60,24 @@
 				<p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">File Format</p>
 				<div class="flex gap-2">
 					<button
-						onclick={() => format = 'csv'}
-						class="flex-1 flex flex-col items-center gap-1.5 border-2 px-3 py-3 text-sm font-medium transition-all {format === 'csv' ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-slate-200 text-slate-500 hover:border-slate-300'}"
+						type="button"
+						onclick={() => format = 'xlsx'}
+						aria-pressed={format === 'xlsx'}
+						class="flex-1 flex flex-col items-center gap-1.5 border-2 px-3 py-3 text-sm font-medium transition-all {format === 'xlsx' ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600 hover:border-slate-300'}"
 					>
 						<Table size={20} />
-						<span>CSV</span>
-						<span class="text-[10px] font-normal opacity-70">Excel compatible</span>
+						<span>Excel Workbook</span>
+						<span class="text-[10px] font-normal opacity-70">.xlsx · Styled for Excel</span>
 					</button>
 					<button
-						disabled
-						class="flex-1 flex flex-col items-center gap-1.5 border-2 border-dashed border-slate-200 px-3 py-3 text-sm font-medium text-slate-300 cursor-not-allowed"
-						title="Coming soon"
+						type="button"
+						onclick={() => format = 'csv'}
+						aria-pressed={format === 'csv'}
+						class="flex-1 flex flex-col items-center gap-1.5 border-2 px-3 py-3 text-sm font-medium transition-all {format === 'csv' ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600 hover:border-slate-300'}"
 					>
 						<FileText size={20} />
-						<span>PDF</span>
-						<span class="text-[10px] font-normal">Coming soon</span>
+						<span>CSV</span>
+						<span class="text-[10px] font-normal opacity-70">Plain data, no styling</span>
 					</button>
 				</div>
 			</div>
@@ -91,9 +95,9 @@
 						<button
 							onclick={() => !opt.disabled && (scope = opt.value as typeof scope)}
 							disabled={opt.disabled}
-							class="w-full flex items-center gap-3 border px-3 py-2.5 text-left transition-all {scope === opt.value ? 'border-teal-500 bg-teal-50' : 'border-slate-200 hover:border-slate-300'} {opt.disabled ? 'opacity-40 cursor-not-allowed' : ''}"
+							class="w-full flex items-center gap-3 border px-3 py-2.5 text-left transition-all {scope === opt.value ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:border-slate-300'} {opt.disabled ? 'opacity-40 cursor-not-allowed' : ''}"
 						>
-							<span class="h-4 w-4 flex-shrink-0 border-2 flex items-center justify-center {scope === opt.value ? 'border-teal-500 bg-teal-500' : 'border-slate-300'}">
+							<span class="h-4 w-4 flex-shrink-0 border-2 flex items-center justify-center {scope === opt.value ? 'border-blue-500 bg-blue-500' : 'border-slate-300'}">
 								{#if scope === opt.value}
 									<span class="w-1.5 h-1.5 bg-white block"></span>
 								{/if}
@@ -120,7 +124,7 @@
 			<button
 				onclick={doExport}
 				disabled={exporting}
-				class="flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-60 transition-colors"
+				class="flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 transition-colors"
 			>
 				{#if exporting}
 					<Loader size={14} class="animate-spin" />

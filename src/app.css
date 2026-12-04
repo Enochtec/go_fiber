@@ -1,23 +1,45 @@
 @import "tailwindcss";
 
 @theme {
-	--color-brand:      #3F00FF;
-	--color-brand-dark: #1C39BB;
-	--color-brand-light:#EEF0FF;
-	--color-sidebar:    #1D428A;
+	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--color-cream: #f3eee3;
+	--color-ink: #1b1b1b;
+	--color-brand: #224c98;
+	--color-brand-dark: #1b3f80;
+	--color-brand-light: #e8eef8;
+	--color-sidebar: #224c98;
 
-	/* Remap blue palette → indigo #3F00FF */
-	--color-blue-50:  #EEF0FF;
-	--color-blue-100: #D0D6FF;
-	--color-blue-200: #A8B2FF;
-	--color-blue-300: #7B8AFF;
-	--color-blue-400: #5A6CFF;
-	--color-blue-500: #3F00FF;
-	--color-blue-600: #3F00FF;
-	--color-blue-700: #2E00CC;
-	--color-blue-800: #1C0099;
-	--color-blue-900: #0F0066;
-	--color-blue-950: #080033;
+	/* Warm neutral surfaces and teal brand accents. */
+	--color-slate-50: #fbf8f1;
+	--color-slate-100: #f3eee3;
+	--color-slate-200: #e7dece;
+	--color-slate-300: #d4c7b5;
+	--color-slate-400: #a99b88;
+	--color-slate-500: #7c7062;
+	--color-slate-600: #5f5549;
+	--color-slate-700: #3f382f;
+	--color-slate-800: #2a251f;
+	--color-slate-900: #1b1916;
+	--color-slate-950: #11100f;
+
+	--color-blue-50: #f4f7fc;
+	--color-blue-100: #e8eef8;
+	--color-blue-200: #ccd9ef;
+	--color-blue-300: #a8bce0;
+	--color-blue-400: #7393c8;
+	--color-blue-500: #224c98;
+	--color-blue-600: #224c98;
+	--color-blue-700: #1b3f80;
+	--color-blue-800: #163367;
+	--color-blue-900: #10264d;
+	--color-blue-950: #0a1833;
+
+	--color-indigo-50: #f4f7fc;
+	--color-indigo-100: #e8eef8;
+	--color-indigo-400: #7393c8;
+	--color-indigo-500: #224c98;
+	--color-indigo-600: #1b3f80;
+	--color-indigo-900: #10264d;
 
 	/* Safe area insets */
 	--sat: env(safe-area-inset-top, 0px);
@@ -28,12 +50,27 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@font-face {
+	font-family: 'Inter';
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+	font-family: 'Inter';
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+
 * {
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	-webkit-touch-callout: none;
-	-webkit-user-select: none;
-	user-select: none;
 }
 
 /* Allow text selection in input fields */
@@ -43,7 +80,7 @@ input, textarea, [contenteditable] {
 }
 
 html {
-	font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	font-family: var(--font-sans);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 	font-size: 16px;
@@ -53,8 +90,12 @@ html {
 
 body {
 	margin: 0;
-	background-color: #f8fafc;
-	color: #0f172a;
+	background-color: var(--color-cream);
+	color: var(--color-ink);
+	font-size: 1rem;
+	font-weight: 400;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
 	overflow: hidden;
 	height: 100%;
 	overscroll-behavior: none;
@@ -65,11 +106,37 @@ body {
 	padding-right: var(--sar);
 }
 
+:where(.dark) body {
+	background-color: #171512;
+	color: var(--color-cream);
+}
+
+/* Consistent hierarchy for application pages and section headings. */
+.page-title {
+	font-size: 1.5rem;
+	font-weight: 650;
+	line-height: 1.25;
+	letter-spacing: -0.025em;
+}
+
+.section-title {
+	font-size: 1rem;
+	font-weight: 600;
+	line-height: 1.5;
+	letter-spacing: -0.01em;
+}
+
+/* Keep dense metadata readable without making POS tables feel oversized. */
+[class~="text-[10px]"] {
+	font-size: 0.6875rem;
+	line-height: 1rem;
+}
+
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
-	outline: 2px solid #3F00FF;
+	outline: 2px solid var(--color-brand);
 	outline-offset: 2px;
 }
 
@@ -78,10 +145,10 @@ input[type='number']::-webkit-outer-spin-button {
 	-webkit-appearance: none;
 }
 
-::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border: 2px solid transparent; border-radius: 99px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; border: 2px solid transparent; background-clip: padding-box; }
 
 /* ─── Shared field style ─── */
 .field {
@@ -96,13 +163,13 @@ input[type='number']::-webkit-outer-spin-button {
 	color: #0f172a;
 	transition: border-color 150ms;
 }
-.field:focus { border-color: #3F00FF; }
+.field:focus { border-color: var(--color-brand); }
 
 /* ─── Global corner radius: containers → 2px, buttons → 5px ─── */
-[class*="rounded"]:not([class*="rounded-full"]):not([class*="rounded-none"]) {
+[class*="rounded"]:not([class*="rounded-full"]):not([class*="rounded-none"]):not(.pos-product-card):not(.pos-product-image) {
 	border-radius: 2px !important;
 }
-button:not([class*="rounded-full"]) {
+button:not([class*="rounded-full"]):not(.pos-product-card) {
 	border-radius: 5px !important;
 }
 
@@ -119,7 +186,7 @@ button:not([class*="rounded-full"]) {
 	:where(.text-2xl) { font-size: 1.5rem; }
 	:where(.text-3xl) { font-size: 1.875rem; }
 }
-.badge-blue   { background: #EEF0FF; color: #2E00CC; }
+.badge-blue   { background: #e8eef8; color: #1b3f80; }
 .badge-green  { background: #f0fdf4; color: #15803d; }
 .badge-amber  { background: #fffbeb; color: #b45309; }
 .badge-red    { background: #fef2f2; color: #b91c1c; }
@@ -153,4 +220,84 @@ button:not([class*="rounded-full"]) {
 	main table td[class~="px-4"] { padding-left: 0.75rem; padding-right: 0.75rem; }
 	main table th[class~="py-2.5"],
 	main table td[class~="py-2.5"] { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+}
+
+
+/* Keep vertical spacing consistent in app data tables. */
+.app-data-table tbody td {
+	padding-top: 0.25rem !important;
+	padding-bottom: 0.25rem !important;
+}
+
+.app-data-table {
+	--color-blue-50: #f4f7fc;
+	--color-blue-100: #e8eef8;
+	--color-blue-200: #ccd9ef;
+	--color-blue-300: #a8bce0;
+	--color-blue-400: #7393c8;
+	--color-blue-500: #224c98;
+	--color-blue-600: #224c98;
+	--color-blue-700: #1b3f80;
+	--color-blue-800: #163367;
+	--color-blue-900: #10264d;
+	--color-blue-950: #0a1833;
+}
+
+.app-data-table tbody tr {
+	border-color: rgb(148 163 184 / 50%) !important;
+}
+:where(.dark) .app-data-table tbody tr {
+	border-color: rgb(100 116 139 / 50%) !important;
+}
+.app-data-table tbody tr > td {
+	background: transparent !important;
+}
+.app-data-table tbody td .badge {
+	background: transparent !important;
+	padding-left: 0;
+	padding-right: 0;
+	border-radius: 0;
+}
+
+/* Give data tables a quiet cream surface and clear blue headers. */
+.app-data-table,
+.app-data-table thead,
+.app-data-table tbody,
+.app-data-table tfoot,
+.app-data-table tr,
+.app-data-table th,
+.app-data-table td {
+	background-image: none !important;
+}
+.app-data-table {
+	background-color: #fbf8f1 !important;
+}
+.app-data-table thead tr,
+.app-data-table thead th {
+	background-color: #224c98 !important;
+	color: #ffffff !important;
+	border-bottom: 1px solid rgb(148 163 184 / 50%);
+}
+.app-data-table tbody tr {
+	background-color: #fbf8f1 !important;
+}
+.app-data-table tbody tr:nth-child(even) {
+	background-color: #f3eee3 !important;
+}
+:where(.dark) .app-data-table {
+	background-color: #211f1b !important;
+}
+:where(.dark) .app-data-table tbody tr {
+	background-color: #211f1b !important;
+}
+:where(.dark) .app-data-table tbody tr:nth-child(even) {
+	background-color: #2a251f !important;
+}
+:where(.dark) .app-data-table tbody tr > td {
+	background-color: transparent !important;
+}
+:where(.dark) .app-data-table thead th {
+	background-color: #224c98 !important;
+	color: #ffffff !important;
+	border-bottom-color: rgb(100 116 139 / 50%);
 }

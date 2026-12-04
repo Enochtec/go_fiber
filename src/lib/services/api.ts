@@ -12,6 +12,20 @@ const inflight = new Map<string, Promise<unknown>>();
 
 const CACHE_TTL = 30_000;
 
+export class ApiError extends Error {
+	constructor(message: string, readonly status: number) {
+		super(message);
+		this.name = 'ApiError';
+	}
+}
+
+export class NetworkError extends Error {
+	constructor(message: string, options?: ErrorOptions) {
+		super(message, options);
+		this.name = 'NetworkError';
+	}
+}
+
 function cacheKey(method: string, path: string): string {
 	const token = authStore.token;
 	const suffix = token ? token.slice(-12) : 'anon';
@@ -71,18 +85,35 @@ async function doFetch<T>(path: string, init: RequestInit): Promise<T> {
 	};
 	if (token) headers['Authorization'] = `Bearer ${token}`;
 
-	const res = await fetch(BASE + path, { ...init, headers });
+	let res: Response;
+	try {
+		res = await fetch(BASE + path, { ...init, headers });
+	} catch (error) {
+		if (error instanceof TypeError) {
+			throw new NetworkError('Unable to connect to the server', { cause: error });
+		}
+		throw error;
+	}
 
 	if (res.status === 401) {
+		const details = await res.json().catch(() => ({}));
 		authStore.clear();
 		if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-			window.location.href = '/login';
+			window.location.href = details.code === 'account_inactive' ? '/login?account-suspended=1' : '/login';
 		}
 		throw new Error('Unauthorized');
 	}
 
 	const data = await res.json();
-	if (!data.success) throw new Error(data.error || 'Request failed');
+	if (res.status === 403 && data.code === 'shop_suspended') {
+		responseCache.clear();
+		inflight.clear();
+		authStore.clear();
+		if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+			window.location.href = '/login?suspended=1';
+		}
+	}
+	if (!res.ok || !data.success) throw new ApiError(data.error || 'Request failed', res.status);
 
 	const method = init.method || 'GET';
 	setCache(method, path, data);
@@ -97,9 +128,10 @@ async function doFetchForm<T>(path: string, fd: FormData): Promise<T> {
 	const res = await fetch(BASE + path, { method: 'POST', headers, body: fd });
 
 	if (res.status === 401) {
+		const details = await res.json().catch(() => ({}));
 		authStore.clear();
 		if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-			window.location.href = '/login';
+			window.location.href = details.code === 'account_inactive' ? '/login?account-suspended=1' : '/login';
 		}
 		throw new Error('Unauthorized');
 	}

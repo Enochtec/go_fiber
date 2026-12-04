@@ -1,6 +1,7 @@
 package database
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"time"
@@ -8,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
-	"golang.org/x/crypto/bcrypt"
 )
 
 func Connect() (*sqlx.DB, error) {
@@ -41,52 +41,125 @@ func migrate(db *sqlx.DB) error {
 		schemaShopSettings,
 		schemaUsersV2,
 		schemaTenantIsolation,
+		schemaSuperAdmin,
 		schemaMpesa,
+		schemaSaleReceiptDate,
+		schemaPerformanceIndexes,
 	}
 
-	for _, s := range schemas {
+	for i, s := range schemas {
 		if _, err := db.Exec(s); err != nil {
-			return err
+			return fmt.Errorf("apply database schema migration %d: %w", i+1, err)
 		}
 	}
 
-	// Ensure at least one shop exists for tenant isolation
+	// Recover a default tenant only for databases that already contain legacy shop data.
 	var shopID string
 	err := db.Get(&shopID, `SELECT id FROM shops ORDER BY created_at ASC LIMIT 1`)
-	if err != nil {
-		shopID = uuid.New().String()
-		_, _ = db.Exec(`INSERT INTO shops (id, name, business_type) VALUES ($1, $2, $3)`, shopID, "Default Shop", "retail")
-		_, _ = db.Exec(`INSERT INTO shop_settings (id, shop_id, tax_rate, receipt_footer) VALUES ($1, $2, $3, $4)`, uuid.New().String(), shopID, 0, "Thank you for your business!")
+	if err == sql.ErrNoRows {
+		var hasTenantRecords bool
+		if err := db.Get(&hasTenantRecords, `SELECT
+			EXISTS(SELECT 1 FROM users WHERE role <> 'super_admin') OR
+			EXISTS(SELECT 1 FROM categories) OR EXISTS(SELECT 1 FROM products) OR
+			EXISTS(SELECT 1 FROM customers) OR EXISTS(SELECT 1 FROM suppliers) OR
+			EXISTS(SELECT 1 FROM sales) OR EXISTS(SELECT 1 FROM purchases) OR
+			EXISTS(SELECT 1 FROM stock_adjustments) OR EXISTS(SELECT 1 FROM shifts) OR
+			EXISTS(SELECT 1 FROM mpesa_transactions)`); err != nil {
+			return fmt.Errorf("check for legacy shop data: %w", err)
+		}
+		if hasTenantRecords {
+			shopID = uuid.New().String()
+			if _, err := db.Exec(`INSERT INTO shops (id, name, business_type) VALUES ($1, $2, $3)`, shopID, "Default Shop", "retail"); err != nil {
+				return fmt.Errorf("create default shop: %w", err)
+			}
+			if _, err := db.Exec(`INSERT INTO shop_settings (id, shop_id, tax_rate, receipt_footer) VALUES ($1, $2, $3, $4)`, uuid.New().String(), shopID, 0, "Thank you for your business!"); err != nil {
+				return fmt.Errorf("create default shop settings: %w", err)
+			}
+		} else {
+			shopID = ""
+		}
+	} else if err != nil {
+		return fmt.Errorf("find default shop: %w", err)
 	}
 
-	// Assign any users without a shop to the default shop
-	_, _ = db.Exec(`UPDATE users SET shop_id = $1 WHERE shop_id IS NULL OR shop_id = ''`, shopID)
-
-	var count int
-	if err := db.Get(&count, `SELECT COUNT(*) FROM users`); err != nil {
-		return err
+	// Legacy installs had no shop IDs. Keep their records together in the default shop,
+	// while preserving the intentionally shop-less platform super-admin account.
+	legacyAssignments := []struct {
+		table string
+		where string
+	}{
+		{"users", `(shop_id IS NULL OR shop_id = '') AND role <> 'super_admin'`},
+		{"categories", `shop_id IS NULL OR shop_id = ''`},
+		{"products", `shop_id IS NULL OR shop_id = ''`},
+		{"customers", `shop_id IS NULL OR shop_id = ''`},
+		{"suppliers", `shop_id IS NULL OR shop_id = ''`},
+		{"sales", `shop_id IS NULL OR shop_id = ''`},
+		{"sale_items", `shop_id IS NULL OR shop_id = ''`},
+		{"purchases", `shop_id IS NULL OR shop_id = ''`},
+		{"purchase_items", `shop_id IS NULL OR shop_id = ''`},
+		{"stock_adjustments", `shop_id IS NULL OR shop_id = ''`},
+		{"shifts", `shop_id IS NULL OR shop_id = ''`},
+		{"mpesa_transactions", `shop_id IS NULL OR shop_id = ''`},
 	}
-	if count > 0 {
-		return nil
+	for _, assignment := range legacyAssignments {
+		query := fmt.Sprintf(`UPDATE %s SET shop_id = $1 WHERE %s`, assignment.table, assignment.where)
+		if _, err := db.Exec(query, shopID); err != nil {
+			return fmt.Errorf("assign legacy %s to default shop: %w", assignment.table, err)
+		}
+	}
+	if _, err := db.Exec(`
+		UPDATE products p
+		SET category_id = NULL
+		FROM categories c
+		WHERE p.category_id = c.id AND p.shop_id IS DISTINCT FROM c.shop_id
+	`); err != nil {
+		return fmt.Errorf("remove cross-shop product categories: %w", err)
+	}
+	if _, err := db.Exec(schemaShopProductUniqueness); err != nil {
+		return fmt.Errorf("migrate shop-scoped product barcode and SKU indexes: %w", err)
+	}
+	if _, err := db.Exec(`UPDATE shops s SET last_activity_at = (SELECT MAX(created_at) FROM sales WHERE shop_id = s.id) WHERE last_activity_at IS NULL AND EXISTS (SELECT 1 FROM sales WHERE shop_id = s.id)`); err != nil {
+		return fmt.Errorf("initialize shop activity from existing sales: %w", err)
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
-	if err != nil {
-		return fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	id := uuid.New().String()
-	_, err = db.Exec(
-		`INSERT INTO users (id, name, email, password, role, is_active, shop_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		id, "Administrator", "admin@pos.local", string(hash), "admin", true, shopID,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to seed admin user: %w", err)
-	}
-
-	fmt.Println("Seeded default admin user (admin@pos.local / admin123)")
 	return nil
 }
+
+const schemaSaleReceiptDate = `
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS receipt_date DATE;
+`
+
+const schemaPerformanceIndexes = `
+CREATE INDEX IF NOT EXISTS idx_sales_shop_created_at
+	ON sales (shop_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_completed_shop_created_at
+	ON sales (shop_id, created_at DESC) WHERE status = 'completed';
+CREATE INDEX IF NOT EXISTS idx_products_shop_active_name
+	ON products (shop_id, is_active, name);
+CREATE INDEX IF NOT EXISTS idx_sale_items_sale_product
+	ON sale_items (sale_id, product_id);
+DO $$
+BEGIN
+	CREATE EXTENSION IF NOT EXISTS pg_trgm;
+	CREATE INDEX IF NOT EXISTS idx_products_name_trgm
+		ON products USING GIN (name gin_trgm_ops) WHERE is_active = TRUE;
+	CREATE INDEX IF NOT EXISTS idx_products_sku_trgm
+		ON products USING GIN (sku gin_trgm_ops) WHERE is_active = TRUE;
+EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
+	RAISE NOTICE 'pg_trgm unavailable; product substring search will use the regular query plan';
+END $$;
+`
+
+const schemaShopProductUniqueness = `
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_barcode_key;
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_sku_key;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_shop_barcode_unique
+	ON products (shop_id, barcode)
+	WHERE shop_id IS NOT NULL AND barcode IS NOT NULL AND BTRIM(barcode) <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_shop_sku_unique
+	ON products (shop_id, sku)
+	WHERE shop_id IS NOT NULL AND sku IS NOT NULL AND BTRIM(sku) <> '';
+`
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS users (
@@ -212,8 +285,6 @@ CREATE TABLE IF NOT EXISTS stock_adjustments (
 CREATE INDEX IF NOT EXISTS idx_stock_adj_product ON stock_adjustments(product_id);
 CREATE INDEX IF NOT EXISTS idx_stock_adj_created_at ON stock_adjustments(created_at DESC);
 
-DROP TABLE IF EXISTS shifts CASCADE;
-
 CREATE TABLE IF NOT EXISTS shifts (
 	id UUID PRIMARY KEY,
 	cashier_id UUID NOT NULL,
@@ -254,9 +325,20 @@ CREATE TABLE IF NOT EXISTS shops (
 	currency TEXT NOT NULL DEFAULT 'KES',
 	timezone TEXT NOT NULL DEFAULT 'Africa/Nairobi',
 	logo TEXT DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'active',
+	last_activity_at TIMESTAMPTZ,
+	suspended_at TIMESTAMPTZ,
+	suspension_reason TEXT NOT NULL DEFAULT '',
+	suspended_by TEXT,
 	created_at TIMESTAMP NOT NULL DEFAULT NOW(),
 	updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS suspension_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS suspended_by TEXT;
+CREATE INDEX IF NOT EXISTS idx_shops_status_activity ON shops(status, last_activity_at DESC);
 `
 
 const schemaShopSettings = `
@@ -281,8 +363,33 @@ const schemaUsersV2 = `
 ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_id TEXT REFERENCES shops(id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_users_shop ON users(shop_id);
+`
+
+const schemaSuperAdmin = `
+CREATE TABLE IF NOT EXISTS shop_status_audit (
+	id TEXT PRIMARY KEY,
+	shop_id TEXT NOT NULL REFERENCES shops(id),
+	actor_user_id TEXT NOT NULL,
+	action TEXT NOT NULL CHECK (action IN ('suspended', 'restored')),
+	reason TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_shop_status_audit_shop_created
+	ON shop_status_audit(shop_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS user_status_audit (
+	id TEXT PRIMARY KEY,
+	shop_id TEXT NOT NULL REFERENCES shops(id),
+	target_user_id TEXT NOT NULL,
+	actor_user_id TEXT NOT NULL,
+	action TEXT NOT NULL CHECK (action IN ('suspended', 'restored')),
+	reason TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_user_status_audit_shop_created
+	ON user_status_audit(shop_id, created_at DESC);
 `
 
 const schemaTenantIsolation = `

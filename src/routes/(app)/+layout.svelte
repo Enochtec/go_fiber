@@ -41,12 +41,17 @@
 				return;
 			}
 		}
+		if (authStore.role === 'super_admin') {
+			goto('/super-admin');
+			return;
+		}
 		try {
 			const info = await shopService.getInfo();
 			shopStore.setName(info.shop.name);
 		} catch {
 		}
-		await refreshLocalCache();
+		// Populate the offline catalog in the background; don't block first render/navigation.
+		void refreshLocalCache().catch((error) => console.error('Failed to refresh offline catalog', error));
 	});
 </script>
 

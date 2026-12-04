@@ -5,6 +5,7 @@ export interface OfflineSale {
 	id: string;
 	local_id: string;
 	cashier_id: string;
+	cashier_name?: string | null;
 	customer_id: string | null;
 	customer_name: string | null;
 	subtotal: number;
@@ -16,6 +17,7 @@ export interface OfflineSale {
 	note: string | null;
 	items: OfflineSaleItem[];
 	created_at: string;
+	receipt_date?: string | null;
 	synced: boolean;
 	synced_at: string | null;
 	server_id: string | null;
@@ -36,6 +38,7 @@ export interface SyncQueueItem {
 	action: 'create' | 'update' | 'delete';
 	entityId: string;
 	payload: unknown;
+	shop_id?: string | null;
 	created_at: string;
 	status: 'pending' | 'syncing' | 'failed';
 	retry_count: number;
@@ -70,6 +73,12 @@ export class MaestroDB extends Dexie {
 			adjustments: 'id, product_id, created_at',
 			syncQueue: '++id, entity, action, status, created_at',
 			meta: 'key'
+		});
+		this.version(3).stores({
+			syncQueue: '++id, entity, action, status, created_at, shop_id'
+		});
+		this.version(4).stores({
+			syncQueue: '++id, entity, action, status, created_at, shop_id, [shop_id+status]'
 		});
 	}
 }

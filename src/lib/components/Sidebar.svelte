@@ -103,7 +103,7 @@
 	<div class="border-t border-white/20 p-3 space-y-1">
 		{#if authStore.user}
 			<div class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-white/15">
-				<div class="h-7 w-7 shrink-0 flex items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+				<div class="h-7 w-7 shrink-0 flex items-center justify-center rounded-full bg-white/20 text-xs font-bold text-white">
 					{authStore.user.name.charAt(0).toUpperCase()}
 				</div>
 				<div class="flex-1 min-w-0">

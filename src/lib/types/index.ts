@@ -1,8 +1,9 @@
-export type Role = 'admin' | 'manager' | 'cashier';
+export type Role = 'super_admin' | 'admin' | 'manager' | 'cashier';
+export type NullableShopId = string | null | { String: string; Valid: boolean };
 
 export interface User {
 	id: string;
-	shop_id: string | null;
+	shop_id: NullableShopId;
 	name: string;
 	username: string;
 	email: string;
@@ -11,6 +12,39 @@ export interface User {
 	is_active: boolean;
 	created_at: string;
 	updated_at: string;
+	last_login_at?: string | null;
+}
+
+export interface AdminShop extends Shop {
+	owner_name: string;
+	owner_email: string;
+	owner_active: boolean;
+	user_count: number;
+	sales_count: number;
+	last_sale_at: string | null;
+}
+
+export interface ShopStatusChange {
+	id: string;
+	shop_id: string;
+	shop_name: string;
+	action: 'suspended' | 'restored';
+	reason: string;
+	actor_name: string;
+	actor_email: string;
+	created_at: string;
+}
+
+export interface UserStatusChange {
+	id: string;
+	shop_id: string;
+	user_id: string;
+	user_name: string;
+	user_email: string;
+	action: 'suspended' | 'restored';
+	reason: string;
+	actor_name: string;
+	created_at: string;
 }
 
 export interface Shop {
@@ -28,6 +62,11 @@ export interface Shop {
 	logo: string;
 	created_at: string;
 	updated_at: string;
+	status?: 'active' | 'suspended';
+	last_activity_at?: string | null;
+	suspended_at?: string | null;
+	suspension_reason?: string;
+	suspended_by?: string | null;
 }
 
 export interface ShopSettings {
@@ -69,6 +108,7 @@ export interface RegisterResult {
 
 export interface Category {
 	id: string;
+	shop_id?: NullableShopId;
 	name: string;
 	description: string | null;
 	created_at: string;
@@ -76,6 +116,7 @@ export interface Category {
 
 export interface Product {
 	id: string;
+	shop_id?: NullableShopId;
 	name: string;
 	barcode: string | null;
 	sku: string | null;
@@ -136,6 +177,7 @@ export interface Sale {
 	status: SaleStatus;
 	note: string | null;
 	created_at: string;
+	receipt_date?: string | null;
 	items?: SaleItem[];
 }
 

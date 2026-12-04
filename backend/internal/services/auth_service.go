@@ -38,6 +38,21 @@ func (s *AuthService) Login(email, password string) (*models.User, string, error
 		log.Printf("[auth] login failed: password mismatch for %s", email)
 		return nil, "", errors.New("invalid credentials")
 	}
+	if !user.IsActive {
+		return nil, "", errors.New("This user account has been suspended. Contact your shop administrator.")
+	}
+	if user.Role != models.RoleSuperAdmin {
+		if !user.ShopID.Valid || user.ShopStatus != "active" {
+			return nil, "", errors.New("This shop is currently suspended. Contact support for assistance.")
+		}
+	}
+	shopID := ""
+	if user.ShopID.Valid {
+		shopID = user.ShopID.String
+	}
+	if err := s.users.RecordLogin(user.ID, shopID); err != nil {
+		return nil, "", errors.New("unable to start your session. Please try again")
+	}
 
 	log.Printf("[auth] login success: %s (%s)", email, user.ID[:8])
 
@@ -52,6 +67,24 @@ func (s *AuthService) Login(email, password string) (*models.User, string, error
 func (s *AuthService) HashPassword(password string) (string, error) {
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(bytes), err
+}
+
+func (s *AuthService) ChangePassword(userID, currentPassword, newPassword string) error {
+	user, err := s.users.FindAuthByID(userID)
+	if err != nil {
+		return err
+	}
+	if !user.IsActive || bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(currentPassword)) != nil {
+		return errors.New("current password is incorrect")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(newPassword)) == nil {
+		return errors.New("new password must be different from your current password")
+	}
+	hash, err := s.HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	return s.users.UpdatePasswordByID(userID, hash)
 }
 
 func generateToken(user *models.User) (string, error) {

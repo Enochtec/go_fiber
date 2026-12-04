@@ -2,10 +2,8 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { inventoryService } from '$lib/services/inventory';
 	import { reportsService } from '$lib/services/reports';
-	import { offlineSales as salesService } from '$lib/services/offline';
-	import { offlineProducts as productsService } from '$lib/services/offline';
 	import { notify } from '$lib/stores/notification.svelte';
-	import type { DashboardStats, DailySalesRow, TopProductRow, Product, InventoryValueRow } from '$lib/types';
+	import type { DashboardStats, DailySalesRow, TopProductRow, InventoryValueRow } from '$lib/types';
 	import {
 		TrendingUp, TrendingDown, ShoppingCart, Package, AlertTriangle,
 		Users, DollarSign, RefreshCw,
@@ -21,7 +19,6 @@
 	let monthlySales = $state<DailySalesRow[]>([]);
 	let topProducts = $state<TopProductRow[]>([]);
 	let inventoryValue = $state<InventoryValueRow[]>([]);
-	let lowStockProducts = $state<Product[]>([]);
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let lastRefreshed = $state<Date | null>(null);
@@ -59,23 +56,21 @@
 	async function loadData() {
 		refreshing = true;
 		try {
-			const [statsRes, salesRes, monthlyRes, topRes, invValRes, lowRes] = await Promise.all([
+			const [statsRes, salesRes, monthlyRes, topRes, invValRes] = await Promise.all([
 				inventoryService.dashboard(),
 				reportsService.dailySales(7),
 				reportsService.monthlySales(12),
 				reportsService.topProducts(8),
-				reportsService.inventoryValue(),
-				productsService.list({ low_stock: true, limit: 10 })
+				reportsService.inventoryValue()
 			]);
 			stats = statsRes.data ?? null;
 			dailySales = salesRes.data ?? [];
 			monthlySales = monthlyRes.data ?? [];
 			topProducts = topRes.data ?? [];
 			inventoryValue = invValRes.data ?? [];
-			lowStockProducts = lowRes.data ?? [];
 			lastRefreshed = new Date();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to load dashboard');
+			notify.error(err, 'We could not load the dashboard. Please try again.');
 		} finally {
 			loading = false;
 			refreshing = false;
@@ -148,7 +143,7 @@
 	<!-- ── Header ─────────────────────────────────────────────────────────── -->
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Business Overview</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Business Overview</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
 				{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
 			</p>
@@ -285,7 +280,7 @@
 			<div class="lg:col-span-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
 				<div class="flex items-start justify-between mb-5">
 					<div>
-						<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Revenue Trend — Last 7 Days</h2>
+						<h2 class="section-title text-slate-800 dark:text-slate-100">Revenue Trend — Last 7 Days</h2>
 						<p class="text-xs text-slate-400 mt-0.5">Daily revenue with smooth area fill</p>
 					</div>
 					<div class="flex items-center gap-1.5 text-xs text-slate-400 shrink-0">
@@ -317,7 +312,7 @@
 
 			<!-- Payment Method Donut -->
 			<div class="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
-				<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Payment Split</h2>
+				<h2 class="section-title text-slate-800 dark:text-slate-100">Payment Split</h2>
 				<p class="text-xs text-slate-400 mt-0.5 mb-4">Today's revenue by method</p>
 				{#if payTotal === 0}
 					<div class="flex items-center justify-center h-56 text-slate-400 text-sm">No payments today</div>
@@ -353,7 +348,7 @@
 			<div class="lg:col-span-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
 				<div class="flex items-start justify-between mb-5">
 					<div>
-						<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Monthly Revenue — Last 12 Months</h2>
+						<h2 class="section-title text-slate-800 dark:text-slate-100">Monthly Revenue — Last 12 Months</h2>
 						<p class="text-xs text-slate-400 mt-0.5">Peak month highlighted in solid indigo</p>
 					</div>
 					{#if monthlySales.length >= 2}
@@ -389,7 +384,7 @@
 			<div class="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
 				<div class="flex items-center gap-2 mb-5">
 					<Activity size={14} class="text-indigo-600" />
-					<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Performance</h2>
+					<h2 class="section-title text-slate-800 dark:text-slate-100">Performance</h2>
 				</div>
 				<div class="space-y-5">
 					<div>
@@ -444,7 +439,7 @@
 			<div class="lg:col-span-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
 				<div class="flex items-start justify-between mb-5">
 					<div>
-						<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Top Products — Last 30 Days</h2>
+						<h2 class="section-title text-slate-800 dark:text-slate-100">Top Products — Last 30 Days</h2>
 						<p class="text-xs text-slate-400 mt-0.5">Revenue &amp; units sold side-by-side</p>
 					</div>
 					{#if topProducts.length > 0}
@@ -463,7 +458,7 @@
 
 				<!-- Stock Health Donut -->
 				<div class="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
-					<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-1">Stock Health</h2>
+					<h2 class="section-title text-slate-800 dark:text-slate-100 mb-1">Stock Health</h2>
 					<p class="text-xs text-slate-400 mb-3">Product availability breakdown</p>
 					{#if stats.total_products === 0}
 						<p class="text-xs text-slate-400 py-4 text-center">No products</p>
@@ -490,7 +485,7 @@
 				<!-- Inventory Value Donut -->
 				{#if inventoryValue.length > 0}
 				<div class="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-5 shadow-sm">
-					<h2 class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-1">Inventory by Category</h2>
+					<h2 class="section-title text-slate-800 dark:text-slate-100 mb-1">Inventory by Category</h2>
 					<p class="text-xs text-slate-400 mb-3">Retail value distribution</p>
 					<DonutChart labels={invLabels} data={invData} colors={invColors} centerLabel="Total" centerValue={fmt(totalInvValue)} height={160} />
 					<div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between">

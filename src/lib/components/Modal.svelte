@@ -20,6 +20,8 @@
 		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
 		role="dialog"
 		aria-modal="true"
+		aria-labelledby="modal-title"
+		tabindex="-1"
 		onclick={onclose}
 		onkeydown={(e) => e.key === 'Escape' && onclose()}
 	>
@@ -35,8 +37,10 @@
 			</div>
 
 			<div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-				<h2 class="text-base font-semibold text-slate-900">{title}</h2>
+				<h2 id="modal-title" class="text-base font-semibold text-slate-900">{title}</h2>
 				<button
+					type="button"
+					aria-label="Close dialog"
 					onclick={onclose}
 					class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
 				>

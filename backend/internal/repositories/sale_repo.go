@@ -48,11 +48,7 @@ func (r *SaleRepo) List(shopID string, f models.SaleFilter) ([]models.Sale, int,
 	}
 
 	whereClause := strings.Join(where, " AND ")
-	base := fmt.Sprintf(`
-		FROM sales s
-		LEFT JOIN users u ON s.cashier_id = u.id
-		LEFT JOIN customers c ON s.customer_id = c.id
-		WHERE %s`, whereClause)
+	base := fmt.Sprintf(`FROM sales s WHERE %s`, whereClause)
 
 	var total int
 	err := r.db.QueryRow("SELECT COUNT(*) "+base, args...).Scan(&total)
@@ -64,7 +60,10 @@ func (r *SaleRepo) List(shopID string, f models.SaleFilter) ([]models.Sale, int,
 	args = append(args, f.Limit, offset)
 	query := fmt.Sprintf(`
 		SELECT s.*, u.name AS cashier_name, c.name AS customer_name
-		%s ORDER BY s.created_at DESC LIMIT $%d OFFSET $%d`, base, i, i+1)
+		FROM sales s
+		LEFT JOIN users u ON s.cashier_id = u.id
+		LEFT JOIN customers c ON s.customer_id = c.id
+		WHERE %s ORDER BY s.created_at DESC LIMIT $%d OFFSET $%d`, whereClause, i, i+1)
 
 	var sales []models.Sale
 	err = r.db.Select(&sales, query, args...)
@@ -93,13 +92,22 @@ func (r *SaleRepo) FindByID(shopID string, id string) (*models.Sale, error) {
 
 func (r *SaleRepo) Create(tx *sqlx.Tx, shopID string, sale *models.Sale) error {
 	sale.ID = uuid.New().String()
-	return tx.QueryRowx(`
-		INSERT INTO sales (id, cashier_id, customer_id, subtotal, discount, tax, total, payment_method, status, note, shop_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		RETURNING id, created_at`,
+	if err := tx.QueryRowx(`
+		INSERT INTO sales (id, cashier_id, customer_id, subtotal, discount, tax, total, payment_method, status, note, shop_id, receipt_date)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		RETURNING id, created_at, receipt_date`,
 		sale.ID, sale.CashierID, sale.CustomerID, sale.Subtotal, sale.Discount,
-		sale.Tax, sale.Total, sale.PaymentMethod, sale.Status, sale.Note, shopID,
-	).Scan(&sale.ID, &sale.CreatedAt)
+		sale.Tax, sale.Total, sale.PaymentMethod, sale.Status, sale.Note, shopID, sale.ReceiptDate,
+	).Scan(&sale.ID, &sale.CreatedAt, &sale.ReceiptDate); err != nil {
+		return err
+	}
+
+	var cashierName string
+	if err := tx.Get(&cashierName, `SELECT name FROM users WHERE id = $1 AND shop_id = $2`, sale.CashierID, shopID); err != nil {
+		return err
+	}
+	sale.CashierName = &cashierName
+	return nil
 }
 
 func (r *SaleRepo) CreateItem(tx *sqlx.Tx, shopID string, item *models.SaleItem) error {

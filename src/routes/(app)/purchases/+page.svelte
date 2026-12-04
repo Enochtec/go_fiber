@@ -21,11 +21,11 @@
 	let loading = $state(true);
 	let showExport = $state(false);
 
-	async function handleExport(_fmt: 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
+	async function handleExport(format: 'xlsx' | 'csv', _scope: 'all' | 'filtered' | 'current' | 'selected') {
 		const info = await shopService.getInfo();
 		const shopName = info?.shop?.name ?? 'Export';
 		const userName = authStore.user?.name ?? 'System';
-		await exportPurchases(purchases, shopName, userName);
+		await exportPurchases(purchases, shopName, userName, format);
 	}
 
 	let showModal = $state(false);
@@ -117,7 +117,7 @@
 			items = [];
 			fetch();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to create purchase');
+			notify.error(err, 'We could not save this purchase. Check the details and try again.');
 		} finally {
 			submitting = false;
 		}
@@ -139,7 +139,7 @@
 <div class="p-4 md:p-6 space-y-5 min-h-full dark:bg-slate-950">
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="text-lg font-bold text-slate-900 dark:text-slate-100">Purchase Orders</h1>
+			<h1 class="page-title text-slate-900 dark:text-slate-100">Purchase Orders</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Record stock purchases from suppliers</p>
 		</div>
 		<div class="flex gap-2">
@@ -153,9 +153,10 @@
 	</div>
 
 	<div class="rounded-[1px] bg-white dark:bg-slate-800 overflow-hidden">
-		<table class="w-full text-sm">
+		<table class="app-data-table w-full text-sm">
 			<thead>
-				<tr style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+				<tr>
+					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide w-12">No.</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Date</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide">Supplier</th>
 					<th class="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wide hidden md:table-cell">Created By</th>
@@ -166,13 +167,14 @@
 			<tbody class="divide-y divide-slate-100 dark:divide-slate-700">
 				{#if loading}
 					{#each Array(5) as _}
-						<tr>{#each Array(5) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
+						<tr>{#each Array(6) as _}<td class="px-4 py-2.5"><div class="h-3.5 bg-slate-100 dark:bg-slate-700 rounded-[1px] animate-pulse"></div></td>{/each}</tr>
 					{/each}
 				{:else if purchases.length === 0}
-					<tr><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No purchase orders yet.</td></tr>
+					<tr><td colspan="6" class="px-5 py-12 text-center text-sm text-slate-400 dark:text-slate-500">No purchase orders yet.</td></tr>
 				{:else}
-					{#each purchases as p}
+					{#each purchases as p, idx}
 						<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+							<td class="px-4 py-2.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</td>
 							<td class="px-4 py-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">{fmtDate(p.created_at)}</td>
 							<td class="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">{p.supplier_name ?? 'Direct'}</td>
 							<td class="px-4 py-2.5 text-slate-500 dark:text-slate-400 hidden md:table-cell">{p.user_name ?? '—'}</td>

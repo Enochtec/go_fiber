@@ -54,21 +54,22 @@ func main() {
 	emailSvc := services.NewEmailService()
 
 	h := &routes.Handlers{
-		Auth:      handlers.NewAuthHandler(authSvc, userRepo, validate),
-		User:      handlers.NewUserHandler(userRepo, authSvc, validate),
-		Product:   handlers.NewProductHandler(productRepo, validate),
-		Sale:      handlers.NewSaleHandler(saleRepo, saleSvc, validate),
-		Customer:  handlers.NewCustomerHandler(customerRepo, validate),
-		Supplier:  handlers.NewSupplierHandler(supplierRepo, validate),
-		Purchase:  handlers.NewPurchaseHandler(purchaseRepo, purchaseSvc, validate),
-		Inventory: handlers.NewInventoryHandler(inventoryRepo, inventorySvc, validate),
-		Report:    handlers.NewReportHandler(reportSvc),
-		Shift:     handlers.NewShiftHandler(shiftRepo, validate),
-		Register:  handlers.NewRegisterHandler(registrationSvc, validate),
-		Upload:    uploadHandler,
-		Shop:      handlers.NewShopHandler(shopRepo, validate),
-		Mpesa:     handlers.NewMpesaHandler(db, mpesaSvc),
-		Email:     handlers.NewEmailHandler(saleRepo, shopRepo, emailSvc),
+		Auth:       handlers.NewAuthHandler(authSvc, userRepo, validate),
+		User:       handlers.NewUserHandler(userRepo, authSvc, validate),
+		Product:    handlers.NewProductHandler(productRepo, validate),
+		Sale:       handlers.NewSaleHandler(saleRepo, saleSvc, validate),
+		Customer:   handlers.NewCustomerHandler(customerRepo, validate),
+		Supplier:   handlers.NewSupplierHandler(supplierRepo, validate),
+		Purchase:   handlers.NewPurchaseHandler(purchaseRepo, purchaseSvc, validate),
+		Inventory:  handlers.NewInventoryHandler(inventoryRepo, inventorySvc, validate),
+		Report:     handlers.NewReportHandler(reportSvc),
+		Shift:      handlers.NewShiftHandler(shiftRepo, validate),
+		Register:   handlers.NewRegisterHandler(registrationSvc, validate),
+		Upload:     uploadHandler,
+		Shop:       handlers.NewShopHandler(shopRepo, validate),
+		Mpesa:      handlers.NewMpesaHandler(db, mpesaSvc),
+		Email:      handlers.NewEmailHandler(saleRepo, shopRepo, emailSvc),
+		SuperAdmin: handlers.NewSuperAdminHandler(shopRepo, userRepo, validate),
 	}
 
 	app := fiber.New(fiber.Config{
@@ -103,7 +104,7 @@ func main() {
 		return nil
 	})
 
-	routes.Setup(app, h)
+	routes.Setup(app, h, db)
 
 	app.Static("/uploads", filepath.Join(".", "uploads"))
 

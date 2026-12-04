@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { cart } from '$lib/stores/cart.svelte';
-	import { notify } from '$lib/stores/notification.svelte';
+	import { notify, toUserMessage } from '$lib/stores/notification.svelte';
 	import { invalidation } from '$lib/stores/invalidation.svelte';
 	import { offlineProducts as productsService, offlineCustomers as customersService, offlineSales as salesService } from '$lib/services/offline';
 	import { mpesaService, pollMpesaStatus, validatePhone, normalizePhone } from '$lib/services/mpesa';
@@ -11,15 +11,19 @@
 	import Receipt from '$lib/components/Receipt.svelte';
 	import type { Product, Customer, Sale } from '$lib/types';
 	import {
-		Search, ShoppingCart, Plus, Minus, Trash2, User,
+		Search, ShoppingCart, Minus, Trash2, User,
 		Clock, Printer, X, Banknote, Smartphone, Package,
 		ReceiptIcon, ChevronDown, PlusCircle,
 		Percent, FileText, Tag, AlertTriangle, Check,
 		ArrowLeft, Hash, Scan, Phone, Loader, CheckCircle, XCircle, RefreshCw,
-		Calculator as CalculatorIcon
+		CalendarDays, Calculator as CalculatorIcon
 	} from '@lucide/svelte';
 
 	// ─── State ───────────────────────────────────────────────────────
+	function localDateInput(date = new Date()) {
+		return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+	}
+
 	let products = $state<Product[]>([]);
 	let allProducts = $state<Product[]>([]);
 	let searchResults = $state<Product[]>([]);
@@ -58,6 +62,7 @@
 	let lastSale: Sale | null = $state(null);
 	let lastAmountTendered = $state(0);
 	let lastChange = $state(0);
+	let saleDate = $state(localDateInput());
 	let clockStr = $state('');
 
 	// M-Pesa state
@@ -252,7 +257,7 @@
 				newCustomerName = ''; newCustomerPhone = ''; newCustomerEmail = '';
 			}
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to create customer');
+			notify.error(err, 'We could not save this customer. Check the details and try again.');
 		}
 	}
 
@@ -273,7 +278,7 @@
 			});
 			if (res.data) { cart.clear(); notify.success('Sale held'); }
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to hold sale');
+			notify.error(err, 'We could not hold this sale. Please try again.');
 		}
 	}
 
@@ -316,9 +321,10 @@
 	async function createSaleRecord(method: 'cash' | 'mpesa') {
 		const res = await salesService.create({
 			customer_id: cart.customerId,
-			items: cart.items.map(i => ({ product_id: i.product.id, quantity: i.quantity, unit_price: i.unit_price })),
+			items: cart.items.map(i => ({ product_id: i.product.id, product_name: i.product.name, quantity: i.quantity, unit_price: i.unit_price })),
 			discount: cart.discount, tax_rate: cart.taxRate,
 			payment_method: method, status: 'completed', note: cart.note || null,
+			receipt_date: saleDate,
 		});
 		if (res.data) {
 			lastSale = res.data;
@@ -329,6 +335,7 @@
 
 	async function completeSale() {
 		if (cart.items.length === 0) { notify.error('Cart is empty'); return; }
+		if (!saleDate) { notify.error('Choose a receipt date'); return; }
 
 		// M-Pesa flow
 		if (paymentMethod === 'mpesa') {
@@ -363,11 +370,14 @@
 					mpesaMessage = 'Payment was cancelled. Please try again.';
 				} else {
 					mpesaStatus  = 'failed';
-					mpesaMessage = result.result_desc || 'Payment failed. Please try again.';
+					mpesaMessage = toUserMessage(
+						result.result_desc,
+						'The payment was not completed. Ask the customer to check M-Pesa and try again.'
+					);
 				}
 			} catch (err) {
 				mpesaStatus  = 'failed';
-				mpesaMessage = err instanceof Error ? err.message : 'M-Pesa request failed';
+				mpesaMessage = toUserMessage(err, 'We could not send the M-Pesa request. Please try again.');
 			} finally {
 				checkingOut = false;
 			}
@@ -383,7 +393,7 @@
 		try {
 			await createSaleRecord('cash');
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Checkout failed');
+			notify.error(err, 'We could not complete checkout. Please try again.');
 		} finally {
 			checkingOut = false;
 		}
@@ -392,6 +402,7 @@
 	function resetAfterSale() {
 		cart.clear();
 		amountTendered = 0;
+		saleDate = localDateInput();
 		paymentMethod = 'cash';
 		mpesaPhone = '';
 		mpesaPhoneError = '';
@@ -437,7 +448,7 @@
 <svelte:head><title>Checkout — One Point POS</title></svelte:head>
 <svelte:window onkeydown={handleKeydown} />
 
-	<div class="flex h-full overflow-hidden bg-slate-100">
+	<div class="flex h-full overflow-hidden bg-slate-100 font-sans">
 
 
 	<!-- Mobile cart overlay -->
@@ -449,16 +460,16 @@
 	<div class="flex flex-1 flex-col overflow-hidden min-w-0">
 
 		<!-- Unified header -->
-		<div class="sticky top-0 z-30 shrink-0 bg-white shadow-sm">
+		<div class="sticky top-0 z-30 shrink-0 bg-cream shadow-sm">
 			<div class="flex items-center gap-2 px-3 py-2">
 
 				<!-- Digital clock -->
-				<div class="hidden md:flex items-center gap-1.5 text-sm text-slate-500 font-mono shrink-0" aria-live="polite">
+				<div class="hidden md:flex items-center gap-1.5 text-sm text-slate-500 shrink-0" aria-live="polite">
 					<span id="clock-display">{clockStr}</span>
 				</div>
 
 				<!-- Search -->
-				<div class="relative flex-1 min-w-0">
+				<div class="relative flex-1 min-w-0 max-w-2xl">
 					<Search size={16} class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
 					<input
 						bind:this={searchInput}
@@ -467,7 +478,7 @@
 						onkeydown={handleSearchKeydown}
 						onfocus={() => { if (search) showSearchDropdown = true; }}
 						placeholder="Search product… (F2)"
-						class="w-full rounded border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3.5 text-base sm:text-sm focus:outline-none focus:border-slate-300 focus:bg-white transition-colors"
+						class="w-full rounded border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-8 text-[13px] focus:outline-none focus:border-blue-500 focus:bg-cream transition-colors"
 					/>
 					{#if search}
 						<button onclick={closeSearch} class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
@@ -506,7 +517,7 @@
 			</div>
 			<!-- Mobile clock row -->
 			<div class="md:hidden flex items-center justify-center px-3 pb-1.5">
-				<span class="text-xs sm:text-sm text-slate-400 font-mono">{clockStr}</span>
+				<span class="text-xs sm:text-sm text-slate-400">{clockStr}</span>
 			</div>
 		</div>
 
@@ -514,7 +525,7 @@
 		{#if showSearchDropdown}
 			<div
 				bind:this={searchResultsEl}
-				class="absolute top-[52px] left-0 right-0 lg:right-[400px] z-20 mx-3 max-h-72 overflow-y-auto rounded border border-slate-200 bg-white shadow-xl"
+				class="absolute top-[52px] left-0 right-0 lg:right-[400px] z-20 mx-3 max-h-72 overflow-y-auto rounded border border-slate-400/60 bg-cream shadow-xl dark:border-slate-500/60 dark:bg-slate-900"
 			>
 				{#if searching}
 					<div class="flex items-center justify-center gap-2 px-4 py-6 text-sm text-slate-400">
@@ -528,26 +539,10 @@
 						<button
 							onclick={() => addToCart(product)}
 							onmouseenter={() => selectedIndex = idx}
-							class="w-full flex items-center gap-3 px-4 py-3 text-left transition-colors border-b border-slate-100 last:border-0"
-							class:bg-blue-50={selectedIndex === idx}
+							class="inline-flex min-h-9 w-full items-center justify-between gap-1 bg-transparent px-1 py-1.5 text-left transition-colors border-b border-slate-400/50 last:border-0 dark:border-slate-500/50"
 						>
-							<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-slate-100">
-								{#if product.image_url}
-									<img src={product.image_url} alt={product.name} class="h-full w-full object-cover rounded" />
-								{:else}
-									<Package size={14} class="text-slate-400" />
-								{/if}
-							</div>
-							<div class="flex-1 min-w-0">
-								<p class="text-sm font-semibold text-slate-800 truncate">{product.name}</p>
-								<p class="text-xs text-slate-400">
-									{product.category_name ? `${product.category_name} · ` : ''}Stock: {product.stock_qty}
-								</p>
-							</div>
-							<div class="text-right shrink-0">
-								<p class="text-sm font-bold text-blue-600">KES {fmt(product.selling_price)}</p>
-								{#if product.barcode}<p class="text-xs text-slate-400 font-mono">{product.barcode}</p>{/if}
-							</div>
+							<span class="w-5 shrink-0 text-left text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</span><span class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[13px] font-normal text-black dark:text-white hover:underline" class:underline={selectedIndex === idx}>{product.name}</span>
+							<span class="shrink-0 text-xs font-medium tabular-nums text-slate-700 dark:text-slate-200">KES {fmt(product.selling_price)}</span>
 						</button>
 					{/each}
 				{/if}
@@ -555,88 +550,63 @@
 		{/if}
 
 		<!-- Category pills -->
-		<div class="flex gap-2 px-3 py-2 overflow-x-auto shrink-0 bg-white dark:bg-slate-900 scrollbar-none">
+		<div class="flex gap-4 px-3 py-1 overflow-x-auto shrink-0 bg-cream dark:bg-slate-900 scrollbar-none">
 			<button
 				onclick={() => { selectedCategory = ''; loadProducts(); }}
-				class="inline-flex shrink-0 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all
-					{selectedCategory === '' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'}"
+				class="category-tab inline-flex shrink-0 items-center border-b-2 border-transparent px-1.5 py-2 text-[13px] font-normal text-black transition-colors hover:text-blue-700 dark:text-white dark:hover:text-blue-300"
+				class:category-active={selectedCategory === ''}
 			>
 				All
 			</button>
 			{#each categories as cat}
 				<button
 					onclick={() => { selectedCategory = cat.id; loadProducts(); }}
-					class="inline-flex shrink-0 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all
-						{selectedCategory === cat.id ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'}"
+					class="category-tab inline-flex shrink-0 items-center border-b-2 border-transparent px-1.5 py-2 text-[13px] font-normal text-black transition-colors hover:text-blue-700 dark:text-white dark:hover:text-blue-300"
+					class:category-active={selectedCategory === cat.id}
 				>
 					{cat.name}
 				</button>
 			{/each}
 		</div>
 
-		<!-- Product grid -->
-		<div class="flex-1 overflow-y-auto p-3 pb-24 lg:pb-3">
-			{#if productsLoading}
-				<div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
-					{#each Array(12) as _}
-						<div class="rounded-[1px] bg-white dark:bg-slate-800 h-36 animate-pulse border border-slate-100 dark:border-slate-700"></div>
-					{/each}
-				</div>
-			{:else if products.length === 0}
-				<div class="flex flex-col items-center justify-center h-full gap-3 text-slate-400">
-					<Package size={48} class="opacity-20" />
-					<p class="text-sm font-medium">No products found</p>
-					<div class="flex gap-3 text-xs text-slate-300 mt-2">
-						<span><kbd class="rounded border border-slate-200 px-1.5 py-0.5 font-mono text-xs">F2</kbd> Search</span>
-						<span><kbd class="rounded border border-slate-200 px-1.5 py-0.5 font-mono text-xs">F8</kbd> Pay</span>
+		<!-- Product list -->
+	<div class="min-h-0 flex-1 overflow-y-auto overflow-x-auto p-3 pb-24 lg:pb-3">
+		{#if productsLoading}
+			<div class="h-full pos-product-columns columns-2 [column-fill:auto] gap-3 border border-slate-400/60 dark:border-slate-500/60">
+				{#each Array(30) as _}
+					<div class="flex min-h-8 break-inside-avoid items-center justify-between gap-2 border-b border-slate-300/20 px-2 py-1 dark:border-slate-500/30">
+						<div class="h-3 w-3/5 animate-pulse rounded bg-slate-100 dark:bg-slate-700"></div>
+						<div class="h-3 w-1/4 animate-pulse rounded bg-slate-100 dark:bg-slate-700"></div>
 					</div>
+				{/each}
+			</div>
+		{:else if products.length === 0}
+			<div class="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
+				<Package size={40} class="opacity-20" />
+				<p class="text-sm font-medium">No products found</p>
+				<div class="mt-2 flex gap-3 text-xs text-slate-300">
+					<span><kbd class="rounded border border-slate-200 px-1.5 py-0.5 text-xs">F2</kbd> Search</span>
+					<span><kbd class="rounded border border-slate-200 px-1.5 py-0.5 text-xs">F8</kbd> Pay</span>
 				</div>
-			{:else}
-				<div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
-					{#each products as product}
-						<button
-							onclick={() => addToCart(product)}
-							disabled={product.stock_qty === 0}
-							class="group relative rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-left transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md hover:border-blue-200 dark:hover:border-blue-800 hover:-translate-y-0.5 flex flex-col"
-						>
-							<!-- Product image -->
-							<div class="relative w-full aspect-square rounded overflow-hidden bg-slate-100 dark:bg-slate-700 mb-2.5 flex items-center justify-center">
-								{#if product.image_url}
-									<img src={product.image_url} alt={product.name} class="w-full h-full object-cover" />
-								{:else}
-									<Package size={28} class="text-slate-300 dark:text-slate-500" />
-								{/if}
-								<!-- Stock badge -->
-								{#if product.stock_qty === 0}
-									<div class="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-slate-800/80">
-										<span class="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">Out of Stock</span>
-									</div>
-								{:else if product.stock_qty <= product.reorder_level}
-									<span class="absolute top-1.5 right-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-700">Low</span>
-								{/if}
-							</div>
-
-							<p class="text-xs font-semibold text-slate-800 dark:text-slate-100 line-clamp-2 leading-tight flex-1">{product.name}</p>
-							{#if product.category_name}
-								<p class="text-[10px] text-slate-400 mt-0.5 truncate">{product.category_name}</p>
-							{/if}
-							<div class="flex items-center justify-between mt-2">
-								<p class="text-sm font-bold text-blue-600">KES {fmt(product.selling_price)}</p>
-								<span class="text-[10px] text-slate-400">{product.stock_qty} left</span>
-							</div>
-
-							<!-- Add overlay on hover -->
-							<div class="absolute inset-0 rounded-[1px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-blue-600/5">
-								<div class="rounded-full bg-blue-600 text-white p-1.5 shadow-lg">
-									<Plus size={14} />
-								</div>
-							</div>
-						</button>
-					{/each}
-				</div>
-			{/if}
-		</div>
+			</div>
+		{:else}
+			<div class="h-full pos-product-columns columns-2 [column-fill:auto] gap-3 border border-slate-400/60 dark:border-slate-500/60">
+				{#each products as product, idx (product.id)}
+					<button
+						type="button"
+						onclick={() => addToCart(product)}
+						disabled={product.stock_qty === 0}
+						title={product.name}
+						class="inline-flex min-h-8 w-full break-inside-avoid items-center justify-between gap-1 bg-transparent border-b border-slate-400/50 px-1 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-500/50"
+					>
+						<span class="w-5 shrink-0 text-left text-xs tabular-nums text-slate-500 dark:text-slate-400">{idx + 1}.</span><span class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[13px] font-normal text-black dark:text-white hover:underline">{product.name}</span>
+						<span class="shrink-0 text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">KES {fmt(product.selling_price)}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
+		</div>
 
 	<!-- Mobile FAB -->
 	<button
@@ -651,7 +621,7 @@
 
 	<!-- ── RIGHT: Cart + Payment Panel ───────────────────────────── -->
 	<div
-		class="flex flex-col bg-white dark:bg-slate-900 transition-transform duration-300
+		class="flex flex-col bg-cream dark:bg-slate-900 transition-transform duration-300
 			fixed inset-x-0 bottom-0 z-30 max-h-[92vh] rounded-t-3xl shadow-2xl
 			lg:relative lg:inset-auto lg:z-auto lg:max-h-full lg:w-[400px] lg:shrink-0 lg:rounded-none lg:shadow-none lg:translate-y-0
 			{cartOpen ? 'translate-y-0' : 'translate-y-full'}"
@@ -779,7 +749,18 @@
 		</div>
 
 		<!-- Payment section -->
-		<div class="px-4 py-3 space-y-3 shrink-0 bg-white dark:bg-slate-900">
+		<div class="px-4 py-3 space-y-3 shrink-0 bg-cream dark:bg-slate-900">
+			<label class="block">
+				<span class="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+					<CalendarDays size={13} /> Receipt date
+				</span>
+				<input
+					type="date"
+					bind:value={saleDate}
+					aria-label="Receipt date"
+					class="w-full rounded border border-slate-200 bg-cream px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+				/>
+			</label>
 
 			<!-- Payment method tabs -->
 			<div class="grid grid-cols-2 gap-1.5">
@@ -922,9 +903,9 @@
 
 			<!-- Keyboard hints -->
 			<div class="flex justify-center gap-4 text-[10px] text-slate-300 dark:text-slate-600">
-				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1 font-mono">F4</kbd> Customer</span>
-				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1 font-mono">F5</kbd> Hold</span>
-				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1 font-mono">F8</kbd> Pay</span>
+				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1">F4</kbd> Customer</span>
+				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1">F5</kbd> Hold</span>
+				<span><kbd class="rounded border border-slate-200 dark:border-slate-700 px-1">F8</kbd> Pay</span>
 			</div>
 		</div>
 	</div>
@@ -958,7 +939,7 @@
 								<p class="font-semibold text-slate-900 dark:text-slate-100 truncate">{c.name}</p>
 								{#if c.phone}<p class="text-slate-400 text-xs">{c.phone}</p>{/if}
 							</div>
-							<Check size={14} class="{cart.customerId === c.id ? 'text-teal-600' : 'opacity-0'}" />
+							<Check size={14} class="{cart.customerId === c.id ? 'text-blue-700' : 'opacity-0'}" />
 						</button>
 					</li>
 				{:else}
@@ -1078,6 +1059,12 @@
 {/if}
 
 <style>
+	.category-tab:hover { border-bottom-color: #224c98; color: #224c98; }
+	.category-tab.category-active { border-bottom-color: #224c98; }
+	:global(.dark) .category-tab:hover { color: #a8bce0; }
+	.pos-product-columns { position: relative; column-count: 2; column-fill: auto; column-gap: 0.75rem; --color-blue-50: #f4f7fc; --color-blue-100: #e8eef8; --color-blue-300: #a8bce0; --color-blue-400: #7393c8; --color-blue-500: #224c98; --color-blue-600: #224c98; --color-blue-700: #1b3f80; }
+	.pos-product-columns::after { content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 50%; width: 1px; transform: translateX(-50%); background: rgb(148 163 184 / 60%); pointer-events: none; }
+	:global(.dark) .pos-product-columns::after { background: rgb(100 116 139 / 60%); }
 	.scrollbar-none { scrollbar-width: none; }
 	.scrollbar-none::-webkit-scrollbar { display: none; }
 

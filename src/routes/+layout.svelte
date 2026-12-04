@@ -13,12 +13,12 @@
 
 	onMount(() => {
 		const unsubscribeConnection = connectionStatus.subscribe((status) => {
-			if (status === 'online' && authStore.isAuthenticated) {
+			if (status === 'online' && authStore.isAuthenticated && authStore.role !== 'super_admin') {
 				void processSyncQueue();
 			}
 		});
 		startConnectionMonitor();
-		if (authStore.isAuthenticated) {
+		if (authStore.isAuthenticated && authStore.role !== 'super_admin') {
 			startSyncEngine();
 			refreshLocalCache();
 		}
